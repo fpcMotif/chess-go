@@ -1,9 +1,3 @@
-// Xiangqi (Chinese chess) rules: move generation, flying general, check,
-// mate, and a simplified repetition rule. Written from the rules.
-//
-// Squares are 0..89 with index = rank * 9 + file. Red is at the bottom
-// (ranks 0..4) and moves first.
-
 enum XSide {
   red,
   black;
@@ -25,7 +19,6 @@ enum XRole {
 
   static XRole fromLetter(String c) {
     final l = c.toLowerCase();
-    // Accept the common alternative letters too.
     if (l == 'e') return elephant;
     if (l == 'h') return horse;
     return XRole.values.firstWhere((r) => r.letter == l);
@@ -80,16 +73,16 @@ const _diag = [
   [1, 1], [1, -1], [-1, 1], [-1, -1], //
 ];
 
-/// Immutable xiangqi position.
 class XPosition {
-  XPosition._(this.board, this.turn);
+  XPosition._(List<XPiece?> board, this.turn)
+    : assert(board.length == 90),
+      board = List.unmodifiable(board);
 
   final List<XPiece?> board;
   final XSide turn;
 
   factory XPosition.initial() => XPosition.fromFen(xiangqiStartFen);
 
-  /// Parses FEN with red uppercase; side is `w`/`r` for red, `b` for black.
   factory XPosition.fromFen(String fen) {
     final parts = fen.trim().split(RegExp(r'\s+'));
     final rows = parts[0].split('/');
@@ -111,7 +104,11 @@ class XPosition {
       }
       if (file != 9) throw FormatException('bad xiangqi FEN: $fen');
     }
-    final turn = parts.length > 1 && parts[1] == 'b' ? XSide.black : XSide.red;
+    final turn = switch (parts.length > 1 ? parts[1] : 'w') {
+      'w' || 'r' => XSide.red,
+      'b' => XSide.black,
+      final s => throw FormatException('bad xiangqi FEN side: $s'),
+    };
     return XPosition._(board, turn);
   }
 
@@ -146,8 +143,6 @@ class XPosition {
   static bool _ownHalf(XSide side, int rank) =>
       side == XSide.red ? rank <= 4 : rank >= 5;
 
-  /// Moves for the piece on [from], ignoring whether they leave the own
-  /// general in check.
   List<int> _pseudoTargets(int from) {
     final p = board[from];
     if (p == null) return const [];
@@ -181,7 +176,6 @@ class XPosition {
         for (final d in _orth) {
           final lf = f + d[0], lr = r + d[1];
           if (!on(lf, lr) || board[xSquare(lf, lr)] != null) continue;
-          // Two diagonal steps beyond the unblocked leg.
           for (final s in [-1, 1]) {
             final ff = lf + (d[0] == 0 ? s : d[0]);
             final rr = lr + (d[1] == 0 ? s : d[1]);
@@ -237,7 +231,6 @@ class XPosition {
     return null;
   }
 
-  /// Whether [side]'s general is attacked, counting facing generals.
   bool inCheck(XSide side) {
     final g = generalSquare(side);
     if (g == null) return true;
@@ -294,21 +287,8 @@ class XPosition {
   ];
 }
 
-enum XOutcome {
-  /// Side to move is checkmated.
-  checkmate,
+enum XOutcome { checkmate, stalemate, perpetualCheck, repetition }
 
-  /// Side to move has no legal move but is not in check. Also a loss.
-  stalemate,
-
-  /// A side lost by giving perpetual check.
-  perpetualCheck,
-
-  /// Position repeated three times with no perpetual check.
-  repetition,
-}
-
-/// A game with history, undo and outcome.
 class XiangqiGame {
   XiangqiGame([XPosition? start]) : _positions = [start ?? XPosition.initial()];
 
@@ -340,9 +320,7 @@ class XiangqiGame {
     return rep.loser == null ? XOutcome.repetition : XOutcome.perpetualCheck;
   }
 
-  /// Null unless the position has occurred three times. Then the loser is
-  /// the side that checked on every one of its moves in the cycle while
-  /// the other did not, or null for a draw.
+  // Simplified repetition rule: only perpetual check loses; other chases draw.
   ({XSide? loser})? _repetition() {
     final key = position.fen;
     final hits = [
@@ -361,7 +339,6 @@ class XiangqiGame {
     return (loser: red ? XSide.red : XSide.black);
   }
 
-  /// The winner, or null for a draw or a game still in progress.
   XSide? get winner => switch (outcome) {
     XOutcome.checkmate || XOutcome.stalemate => position.turn.opposite,
     XOutcome.perpetualCheck => _repetition()!.loser!.opposite,

@@ -1,15 +1,3 @@
-// Gomoku and renju rules. Written from the rules.
-//
-// Points are 0..size*size-1 with index = row * size + col.
-//
-// Variants:
-// - freestyle: five or more in a row wins.
-// - standard: exactly five wins; overlines do not count.
-// - renju: black (first) wins only with exactly five and may not play
-//   double-three, double-four or overline; such moves are refused. A move
-//   that makes exactly five wins even if it is also a forbidden shape.
-//   White wins with five or more and has no restrictions.
-
 enum GStone {
   black,
   white;
@@ -27,7 +15,8 @@ const _dirs = [
 
 class GomokuGame {
   GomokuGame({this.size = 15, this.variant = GomokuVariant.freestyle})
-    : board = List.filled(size * size, null);
+    : assert(size >= 5),
+      board = List.filled(size * size, null);
 
   final int size;
   final GomokuVariant variant;
@@ -35,8 +24,6 @@ class GomokuGame {
   final List<int> moves = [];
 
   GStone? winner;
-
-  /// The winning line, empty until someone wins.
   List<int> winningLine = const [];
 
   GStone get turn => moves.length.isEven ? GStone.black : GStone.white;
@@ -54,8 +41,6 @@ class GomokuGame {
     return index(c, r);
   }
 
-  /// Points of the run of [color] through [p] along [d], assuming [p]
-  /// holds [color].
   List<int> _run(List<GStone?> b, int p, List<int> d, GStone color) {
     final out = [p];
     for (final s in const [1, -1]) {
@@ -72,7 +57,6 @@ class GomokuGame {
       variant == GomokuVariant.standard ||
       (variant == GomokuVariant.renju && color == GStone.black);
 
-  /// The winning line if [color] on [p] makes a five, else null.
   List<int>? _five(List<GStone?> b, int p, GStone color) {
     for (final d in _dirs) {
       final run = _run(b, p, d, color);
@@ -83,7 +67,6 @@ class GomokuGame {
     return null;
   }
 
-  /// Why black may not play [p] under renju, or null if allowed.
   Forbidden? forbidden(int p) {
     if (variant != GomokuVariant.renju || board[p] != null) return null;
     return _forbidden(List.of(board), p, 0);
@@ -109,8 +92,6 @@ class GomokuGame {
     }
   }
 
-  /// Empty points along [d] near [p] where black would make exactly five
-  /// through [p].
   List<int> _fivePoints(List<GStone?> b, int p, List<int> d) {
     final out = <int>[];
     for (var k = -4; k <= 4; k++) {
@@ -124,8 +105,6 @@ class GomokuGame {
     return out;
   }
 
-  /// Number of fours through [p] along [d]. An open four (two five points
-  /// five apart) counts once; split patterns like X.XXX.X count twice.
   int _fours(List<GStone?> b, int p, List<int> d) {
     final pts = _fivePoints(b, p, d);
     if (pts.length == 2 && _distance(pts[0], pts[1]) == 5) return 1;
@@ -137,8 +116,6 @@ class GomokuGame {
     return dc > dr ? dc : dr;
   }
 
-  /// A real three: one more black stone on this line, itself not
-  /// forbidden, makes an open (straight) four through [p].
   bool _isThree(List<GStone?> b, int p, List<int> d, int depth) {
     for (var k = -4; k <= 4; k++) {
       if (k == 0) continue;
@@ -154,7 +131,6 @@ class GomokuGame {
     return false;
   }
 
-  /// Plays at [p]. Returns false if occupied, forbidden, or over.
   bool play(int p) {
     if (over || board[p] != null) return false;
     if (turn == GStone.black && forbidden(p) != null) return false;
@@ -177,7 +153,6 @@ class GomokuGame {
     return true;
   }
 
-  /// Star points for the usual 15x15 board.
   List<int> get starPoints {
     final m = size ~/ 2;
     final e = size >= 13 ? 3 : 2;

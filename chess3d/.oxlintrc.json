@@ -1,9 +1,50 @@
 {
+  "plugins": ["typescript", "unicorn", "oxc", "import"],
   "jsPlugins": ["@typeonce/oxlint-plugin-ritmo"],
+  "categories": {
+    "correctness": "error"
+  },
   "rules": {
     "ritmo/handle-tick-result": "error",
     "ritmo/prefix-descriptor-and-system-names": "error",
-    "ritmo/use-cell-value": "error"
+    "ritmo/use-cell-value": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/consistent-type-imports": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/prefer-as-const": "error",
+    "typescript/no-dynamic-delete": "error",
+    "typescript/consistent-type-assertions": ["error", { "assertionStyle": "never" }],
+    "eslint/eqeqeq": "error",
+    "eslint/no-var": "error",
+    "eslint/prefer-const": "error",
+    "eslint/no-shadow": "error",
+    "eslint/no-param-reassign": "error",
+    "eslint/no-eval": "error",
+    "eslint/no-implied-eval": "error",
+    "eslint/no-alert": "error",
+    "eslint/no-debugger": "error",
+    "eslint/no-throw-literal": "error",
+    "eslint/prefer-promise-reject-errors": "error",
+    "eslint/no-empty": ["error", { "allowEmptyCatch": false }],
+    "eslint/no-console": "error",
+    "import/no-cycle": "error",
+    "import/no-self-import": "error",
+    "import/no-duplicates": "error",
+    "import/no-unassigned-import": "error",
+    "import/no-mutable-exports": "error",
+    "unicorn/no-abusive-eslint-disable": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": ["express", "better-sqlite3", "ioredis", "pg", "postgres", "ws", "dotenv", "execa", "vite", "webpack", "esbuild", "jest", "vitest"],
+            "message": "Use Bun built-in APIs and bun:test instead of Node/non-Bun libraries."
+          }
+        ]
+      }
+    ]
   },
   "overrides": [
     {
@@ -14,7 +55,115 @@
         "ritmo/use-ops-for-math": "error",
         "ritmo/keep-simulation-headless": "error",
         "ritmo/no-infinity-in-simulation-data": "error",
-        "no-restricted-imports": ["error", { "patterns": [{ "group": ["three", "gsap", "../host/*", "./host/*"], "message": "Simulation code stays headless: drawing belongs in src/host." }] }]
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["express", "better-sqlite3", "ioredis", "pg", "postgres", "ws", "dotenv", "execa", "vite", "webpack", "esbuild", "jest", "vitest"],
+                "message": "Use Bun built-in APIs and bun:test instead of Node/non-Bun libraries."
+              },
+              {
+                "group": ["three", "three/*", "gsap", "gsap/*", "stockfish", "stockfish/*", "../host/*", "./host/*", "../landing/*", "./landing/*", "../assets/*", "./assets/*"],
+                "message": "Simulation code stays headless: rendering, engine, landing, and assets belong in src/host or src/landing."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/host/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["express", "better-sqlite3", "ioredis", "pg", "postgres", "ws", "dotenv", "execa", "vite", "webpack", "esbuild", "jest", "vitest"],
+                "message": "Use Bun built-in APIs and bun:test instead of Node/non-Bun libraries."
+              },
+              {
+                "group": ["../sim/schema*", "../sim/systems*", "chess.js", "../landing/*"],
+                "message": "Host code talks to the simulation via src/simulation.ts (MoveIntent in, BoardView out), never sim/schema, sim/systems, or chess.js directly."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/host/engine.ts", "src/host/engine.test.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["express", "better-sqlite3", "ioredis", "pg", "postgres", "ws", "dotenv", "execa", "vite", "webpack", "esbuild", "jest", "vitest"],
+                "message": "Use Bun built-in APIs and bun:test instead of Node/non-Bun libraries."
+              },
+              {
+                "group": ["../sim/schema*", "../sim/systems*", "chess.js", "../landing/*"],
+                "message": "Host code talks to the simulation via src/simulation.ts (MoveIntent in, BoardView out), never sim/schema, sim/systems, or chess.js directly."
+              },
+              {
+                "group": ["three", "three/*", "gsap", "gsap/*", "stockfish", "stockfish/*", "./scene*", "./pieces*", "./hall*", "./astral*", "./app*", "./characters*", "./effects*", "./stockfish*"],
+                "message": "UCI engine driver stays transport-agnostic and headless: Worker wiring belongs in stockfish.ts and 3D rendering in scene.ts/pieces.ts."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/host/dom-contract.test.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["express", "better-sqlite3", "ioredis", "pg", "postgres", "ws", "dotenv", "execa", "vite", "webpack", "esbuild", "jest", "vitest"],
+                "message": "Use Bun built-in APIs and bun:test instead of Node/non-Bun libraries."
+              },
+              {
+                "group": ["../sim/schema*", "../sim/systems*", "chess.js", "../landing/map*"],
+                "message": "DOM contract tests verify headless tables and simulation facade without importing sim internals, chess.js, or browser map code."
+              },
+              {
+                "group": ["three", "three/*", "gsap", "gsap/*", "stockfish", "stockfish/*"],
+                "message": "DOM contract tests stay headless."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/landing/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["express", "better-sqlite3", "ioredis", "pg", "postgres", "ws", "dotenv", "execa", "vite", "webpack", "esbuild", "jest", "vitest"],
+                "message": "Use Bun built-in APIs and bun:test instead of Node/non-Bun libraries."
+              },
+              {
+                "group": ["three", "three/*", "gsap", "gsap/*", "stockfish", "stockfish/*", "chess.js", "@typeonce/*", "../sim/*", "../host/*", "../simulation*"],
+                "message": "Landing page stays lightweight and decoupled from the 3D chess runtime."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["server.ts"],
+      "rules": {
+        "eslint/no-console": "off"
       }
     }
   ]

@@ -43,7 +43,7 @@ void main() {
     }
   });
 
-  test('fool\'s mate is checkmate, black wins', () {
+  test("fool's mate is checkmate, black wins", () {
     final g = ChessGame();
     for (final s in ['f3', 'e5', 'g4', 'Qh4']) {
       g.playSan(s);
@@ -57,6 +57,9 @@ void main() {
     final p = Position.fromFen('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1');
     expect(p.isStalemate, isTrue);
     expect(p.isCheckmate, isFalse);
+    final g = ChessGame(p);
+    expect(g.outcome, Outcome.stalemate);
+    expect(g.winner, isNull);
   });
 
   test('castling both sides, rights lost after king move', () {
@@ -68,6 +71,8 @@ void main() {
     expect(after[parseSquare('f1')], const Piece(Side.white, Role.rook));
     expect(after.fen.split(' ')[2], 'kq');
     expect(p.san(Move(e1, parseSquare('c1'))), 'O-O-O');
+    expect(p.parseSan('0-0'), Move(e1, parseSquare('g1')));
+    expect(p.parseSan('0-0-0'), Move(e1, parseSquare('c1')));
   });
 
   test('cannot castle through check', () {
@@ -112,7 +117,7 @@ void main() {
     expect(p.movesFrom(parseSquare('e2')), isEmpty);
   });
 
-  test('insufficient material', () {
+  test('insufficient material including same vs opposite color bishops', () {
     expect(
       Position.fromFen('8/8/4k3/8/8/2K5/8/8 w - - 0 1').isInsufficientMaterial,
       isTrue,
@@ -125,7 +130,59 @@ void main() {
       Position.fromFen('8/8/4k3/8/8/2KR4/8/8 w - - 0 1').isInsufficientMaterial,
       isFalse,
     );
+    // K+B vs K+B on same-color squares (c5 and d2 are both dark).
+    expect(
+      Position.fromFen('8/8/4k3/2b5/8/2K5/3B4/8 w - - 0 1')
+          .isInsufficientMaterial,
+      isTrue,
+    );
+    // K+B vs K+B on opposite-color squares (c5 dark, e2 light).
+    expect(
+      Position.fromFen('8/8/4k3/2b5/8/2K5/4B3/8 w - - 0 1')
+          .isInsufficientMaterial,
+      isFalse,
+    );
+    // K+B+B vs K on same-color squares (d2 and f2 are both dark).
+    expect(
+      Position.fromFen('8/8/4k3/8/8/2K5/3B1B2/8 w - - 0 1')
+          .isInsufficientMaterial,
+      isTrue,
+    );
+    // K+B+B vs K on opposite-color squares (d2 dark, e2 light).
+    expect(
+      Position.fromFen('8/8/4k3/8/8/2K5/3BB3/8 w - - 0 1')
+          .isInsufficientMaterial,
+      isFalse,
+    );
   });
+
+  test(
+    'fifty-move rule triggers at 100 halfmoves and resets on pawn/capture',
+    () {
+      final g = ChessGame(
+        Position.fromFen('4k3/8/8/8/8/8/4P2r/R3K3 w - - 99 60'),
+      );
+      expect(g.outcome, isNull);
+      g.playSan('Ra2');
+      expect(g.position.halfmoves, 100);
+      expect(g.outcome, Outcome.fiftyMoves);
+      expect(g.winner, isNull);
+
+      // Undo and push pawn: resets halfmove clock to 0.
+      expect(g.undo(), isTrue);
+      g.playSan('e4');
+      expect(g.position.halfmoves, 0);
+      expect(g.outcome, isNull);
+
+      // Capture also resets halfmove clock to 0.
+      final cap = ChessGame(
+        Position.fromFen('4k3/8/8/8/8/8/7r/4K2R w - - 99 60'),
+      );
+      cap.playSan('Rxh2');
+      expect(cap.position.halfmoves, 0);
+      expect(cap.outcome, isNull);
+    },
+  );
 
   test('threefold repetition and undo', () {
     final g = ChessGame();
@@ -138,6 +195,24 @@ void main() {
     expect(g.undo(), isTrue);
     expect(g.outcome, isNull);
   });
+
+  test(
+    'square mapping, invalid FEN/square rejection, and board immutability',
+    () {
+      expect(parseSquare('a1'), 0);
+      expect(parseSquare('h1'), 7);
+      expect(parseSquare('a8'), 56);
+      expect(parseSquare('h8'), 63);
+      expect(() => parseSquare('i1'), throwsFormatException);
+      expect(() => parseSquare('a9'), throwsFormatException);
+      expect(() => parseSquare('e'), throwsFormatException);
+      expect(
+        () => Position.fromFen('8/8/8/8/8/8/8/8 x - - 0 1'),
+        throwsFormatException,
+      );
+      expect(() => Position.initial().board[0] = null, throwsUnsupportedError);
+    },
+  );
 
   test('illegal move throws', () {
     expect(

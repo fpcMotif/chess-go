@@ -49,19 +49,11 @@ import astralWpBack from "../assets/astral/wp-back.jpg"
 import astralWqBack from "../assets/astral/wq-back.jpg"
 import astralWrBack from "../assets/astral/wr-back.jpg"
 
-export type PieceSet = "classic" | "astral"
+import type { PieceSet } from "./options.ts"
 
-export interface Palette {
-  readonly robe: number
-  readonly glow: number
-}
+export type { PieceSet }
 
-export const PALETTES: Record<Color, Palette> = {
-  w: { robe: 0xfef3c7, glow: 0xffc174 },
-  b: { robe: 0x2c3140, glow: 0x4edea3 }
-}
-
-const SOURCES: Record<PieceSet, Record<Color, Record<PieceSymbol, string>>> = {
+const SOURCES = {
   classic: {
     w: { p: wp, r: wr, n: wn, b: wb, q: wq, k: wk },
     b: { p: bp, r: br, n: bn, b: bb, q: bq, k: bk }
@@ -70,9 +62,9 @@ const SOURCES: Record<PieceSet, Record<Color, Record<PieceSymbol, string>>> = {
     w: { p: astralWp, r: astralWr, n: astralWn, b: astralWb, q: astralWq, k: astralWk },
     b: { p: astralBp, r: astralBr, n: astralBn, b: astralBb, q: astralBq, k: astralBk }
   }
-}
+} as const satisfies Record<PieceSet, Record<Color, Record<PieceSymbol, string>>>
 
-const BACKS: Record<PieceSet, Record<Color, Record<PieceSymbol, string>>> = {
+const BACKS = {
   classic: {
     w: { p: wpBack, r: wrBack, n: wnBack, b: wbBack, q: wqBack, k: wkBack },
     b: { p: bpBack, r: brBack, n: bnBack, b: bbBack, q: bqBack, k: bkBack }
@@ -81,9 +73,9 @@ const BACKS: Record<PieceSet, Record<Color, Record<PieceSymbol, string>>> = {
     w: { p: astralWpBack, r: astralWrBack, n: astralWnBack, b: astralWbBack, q: astralWqBack, k: astralWkBack },
     b: { p: astralBpBack, r: astralBrBack, n: astralBnBack, b: astralBbBack, q: astralBqBack, k: astralBkBack }
   }
-}
+} as const satisfies Record<PieceSet, Record<Color, Record<PieceSymbol, string>>>
 
-const HEIGHTS: Record<PieceSymbol, number> = { p: 1.15, r: 1.2, n: 1.3, b: 1.35, q: 1.45, k: 1.5 }
+const HEIGHTS = { p: 1.15, r: 1.2, n: 1.3, b: 1.35, q: 1.45, k: 1.5 } as const satisfies Record<PieceSymbol, number>
 
 const KEY_FULL = 110
 const KEY_EDGE = 60
@@ -158,7 +150,9 @@ interface Card {
   readonly facing: number
 }
 
-const FACING: Record<Color, number> = { w: Math.PI, b: 0 }
+const cards = new WeakMap<THREE.Mesh, Card>()
+
+const FACING = { w: Math.PI, b: 0 } as const satisfies Record<Color, number>
 
 export const buildCharacter = (set: PieceSet, color: Color, kind: PieceSymbol): THREE.Group => {
   const source = SOURCES[set][color][kind]
@@ -172,7 +166,7 @@ export const buildCharacter = (set: PieceSet, color: Color, kind: PieceSymbol): 
   mesh.position.y = height / 2 - 0.02
   mesh.rotation.order = "YXZ"
   mesh.castShadow = true
-  mesh.userData = { card }
+  cards.set(mesh, card)
   const group = new THREE.Group()
   group.add(mesh)
   return group
@@ -186,8 +180,9 @@ const wrapAngle = (angle: number): number => Math.atan2(Math.sin(angle), Math.co
 export const faceCamera = (root: THREE.Object3D, camera: THREE.Camera): void => {
   camera.getWorldPosition(cameraPosition)
   root.traverse((object) => {
-    const card = object.userData["card"] as Card | undefined
-    if (card === undefined || !(object instanceof THREE.Mesh)) return
+    if (!(object instanceof THREE.Mesh)) return
+    const card = cards.get(object)
+    if (card === undefined) return
     object.getWorldPosition(worldPosition)
     const dx = cameraPosition.x - worldPosition.x
     const dz = cameraPosition.z - worldPosition.z
@@ -238,7 +233,8 @@ export const igniteCharacter = (figure: THREE.Object3D, ember: number): { value:
   const burn = { value: 0 }
   const color = { value: new THREE.Color(ember) }
   figure.traverse((object) => {
-    const card = object.userData["card"] as Card | undefined
+    if (!(object instanceof THREE.Mesh)) return
+    const card = cards.get(object)
     if (card === undefined) return
     for (const material of [card.front, card.back]) {
       material.onBeforeCompile = (shader) => {
@@ -256,10 +252,17 @@ export const igniteCharacter = (figure: THREE.Object3D, ember: number): { value:
   return burn
 }
 
-export const disposeCharacter =(figure: THREE.Object3D): void => {
+export const disposeCharacter = (figure: THREE.Object3D): void => {
   figure.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return
     object.geometry.dispose()
+    const card = cards.get(object)
+    if (card !== undefined) {
+      card.front.dispose()
+      card.back.dispose()
+      cards.delete(object)
+      return
+    }
     const materials: Array<THREE.Material> = Array.isArray(object.material) ? object.material : [object.material]
     for (const material of materials) material.dispose()
   })

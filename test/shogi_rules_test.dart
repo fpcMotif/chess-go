@@ -96,6 +96,62 @@ void main() {
       expect(g.winner, isNull);
     });
 
+    test('perpetual check loses on fourfold repetition', () {
+      final g = ShogiGame(SPosition.fromSfen('4k4/9/9/9/9/9/9/3R5/K8 b - 1'));
+      final seq = [
+        '6h5h',
+        for (var i = 0; i < 3; i++) ...['5a4a', '5h4h', '4a5a', '4h5h'],
+      ];
+      for (final usi in seq) {
+        expect(g.outcome, isNull, reason: usi);
+        final mv = SMove.fromUsi(usi);
+        expect(g.position.legalMoves, contains(mv), reason: usi);
+        g.play(mv);
+      }
+      expect(g.outcome, SOutcome.perpetualCheck);
+      expect(g.winner, SSide.gote);
+    });
+
+    test('no legal move without check also loses', () {
+      final g = ShogiGame(SPosition.fromSfen('8k/R8/9/9/9/9/9/7R1/K8 w - 1'));
+      expect(g.position.isCheck, isFalse);
+      expect(g.outcome, SOutcome.checkmate);
+      expect(g.winner, SSide.sente);
+    });
+
+    test('undo restores board and hand counts', () {
+      final g = ShogiGame();
+      for (final m in ['7g7f', '3c3d', '8h2b+']) {
+        g.play(SMove.fromUsi(m));
+      }
+      expect(g.position.handCount(SSide.sente, SRole.bishop), 1);
+      expect(g.undo(), isTrue);
+      expect(g.position.handCount(SSide.sente, SRole.bishop), 0);
+      expect(
+        g.position[sParseSquare('8h')],
+        const SPiece(SSide.sente, SRole.bishop),
+      );
+      expect(
+        g.position[sParseSquare('2b')],
+        const SPiece(SSide.gote, SRole.bishop),
+      );
+      expect(g.position.turn, SSide.sente);
+    });
+
+    test('invalid SFEN side token and SPosition board/hands immutability', () {
+      expect(
+        () => SPosition.fromSfen('4k4/9/9/9/9/9/9/9/4K4 x - 1'),
+        throwsFormatException,
+      );
+      final p = SPosition.initial();
+      expect(() => p.board[0] = null, throwsUnsupportedError);
+      expect(() => p.hands[SSide.sente] = {}, throwsUnsupportedError);
+      expect(
+        () => p.hands[SSide.sente]![SRole.pawn] = 9,
+        throwsUnsupportedError,
+      );
+    });
+
     test('perft matches published counts', () {
       int perft(SPosition p, int depth) {
         if (depth == 0) return 1;

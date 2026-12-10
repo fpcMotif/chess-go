@@ -1,6 +1,6 @@
 import * as THREE from "three"
 import { OrbitControls } from "three/addons/controls/OrbitControls.js"
-import type { Color, PieceSymbol, Square } from "../sim/rules.ts"
+import { FILES, RANKS, isSquare, type Color, type PieceSymbol, type Square } from "../sim/rules.ts"
 import { buildCharacter, disposeCharacter, faceCamera, type PieceSet } from "./characters.ts"
 import { chartTexture, makeObservatory } from "./astral.ts"
 import { makeHall } from "./hall.ts"
@@ -11,15 +11,23 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js"
 import { TILE_GRAIN, WALNUT, woodTexture } from "./wood.ts"
 
 export const SQUARE = 1
-const FILES = "abcdefgh"
+
+const fileIndex = (square: Square): number => FILES.findIndex((file) => file === square.charAt(0))
 
 export const squarePosition = (square: Square): THREE.Vector3 => {
-  const file = FILES.indexOf(square.charAt(0))
+  const file = fileIndex(square)
   const rank = Number(square.charAt(1)) - 1
   return new THREE.Vector3((file - 3.5) * SQUARE, 0, (3.5 - rank) * SQUARE)
 }
 
-export const squareOf = (file: number, rank: number): Square => `${FILES.charAt(file)}${rank + 1}` as Square
+export const squareOf = (file: number, rank: number): Square => {
+  const fileChar = FILES[file]
+  const rankChar = RANKS[rank]
+  if (fileChar === undefined || rankChar === undefined) {
+    throw new Error(`Invalid board coordinates: (${file}, ${rank})`)
+  }
+  return `${fileChar}${rankChar}`
+}
 
 const PALETTE = {
   light: 0xe6d3ae,
@@ -31,13 +39,26 @@ const PALETTE = {
   last: 0xffb95f
 } as const
 
-const TILES: Record<PieceSet, { readonly light: number; readonly dark: number }> = {
+const TILES = {
   classic: { light: PALETTE.light, dark: PALETTE.dark },
   astral: { light: 0xb4bfdc, dark: 0x3a4677 }
-}
+} as const satisfies Record<PieceSet, { readonly light: number; readonly dark: number }>
 
 const CLASSIC_BACKGROUND = 0xd9ccb4
 const ASTRAL_BACKGROUND = 0x070818
+
+interface ThemeConfig {
+  readonly background: number
+  readonly fog: THREE.Fog | THREE.FogExp2 | null
+  readonly keyColor: number
+  readonly keyIntensity: number
+  readonly showHall: boolean
+  readonly showObservatory: boolean
+  readonly showDaylight: boolean
+  readonly showPlinth: boolean
+  readonly frameMaterial: THREE.Material
+  readonly updateEnvironment: (time: number) => void
+}
 
 export interface Scene {
   readonly renderer: THREE.WebGLRenderer
@@ -115,6 +136,33 @@ export const makeScene = (canvas: HTMLCanvasElement): Scene => {
   plinth.position.y = -1.85
   board.add(plinth)
   const slate = new THREE.MeshPhysicalMaterial({ color: 0x1b2347, roughness: 0.3, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.1 })
+  const themes = {
+    classic: {
+      background: CLASSIC_BACKGROUND,
+      fog: hallFog,
+      keyColor: 0xfff2dc,
+      keyIntensity: 70,
+      showHall: true,
+      showObservatory: false,
+      showDaylight: true,
+      showPlinth: true,
+      frameMaterial: walnutMaterial,
+      updateEnvironment: (time: number) => hall.update(time)
+    },
+    astral: {
+      background: ASTRAL_BACKGROUND,
+      fog: astralFog,
+      keyColor: 0xc8d6ff,
+      keyIntensity: 45,
+      showHall: false,
+      showObservatory: true,
+      showDaylight: false,
+      showPlinth: false,
+      frameMaterial: slate,
+      updateEnvironment: (time: number) => observatory.update(time)
+    }
+  } satisfies Record<PieceSet, ThemeConfig>
+
   const tileMaterials = new Map<Square, Record<PieceSet, THREE.MeshPhysicalMaterial>>()
   const squares = new Map<Square, THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>>()
   const squareGeometry = new THREE.BoxGeometry(SQUARE, 0.1, SQUARE)
@@ -129,10 +177,10 @@ export const makeScene = (canvas: HTMLCanvasElement): Scene => {
       const chart = chartTexture().clone()
       chart.rotation = ((file * 3 + rank * 5) % 4) * (Math.PI / 2)
       chart.center.set(0.5, 0.5)
-      const materials: Record<PieceSet, THREE.MeshPhysicalMaterial> = {
-        classic: new THREE.MeshPhysicalMaterial({ map: tileGrain, color: (file + rank) % 2 === 0 ? PALETTE.dark : PALETTE.light, roughness: 0.38, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.25 }),
+      const materials = {
+        classic: new THREE.MeshPhysicalMaterial({ map: tileGrain, color: (file + rank) % 2 === 0 ? TILES.classic.dark : TILES.classic.light, roughness: 0.38, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.25 }),
         astral: new THREE.MeshPhysicalMaterial({ map: chart, color: (file + rank) % 2 === 0 ? TILES.astral.dark : TILES.astral.light, roughness: 0.15, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, sheen: 0.6, sheenColor: 0x8ea2ff })
-      }
+      } satisfies Record<PieceSet, THREE.MeshPhysicalMaterial>
       tileMaterials.set(square, materials)
       const tile = new THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>(squareGeometry, materials.classic)
       tile.position.copy(squarePosition(square))
@@ -149,8 +197,28 @@ export const makeScene = (canvas: HTMLCanvasElement): Scene => {
   const raycaster = new THREE.Raycaster()
   const pointer = new THREE.Vector2()
   const ring = new THREE.RingGeometry(0.36, 0.44, 48)
+  const checkRing = new THREE.RingGeometry(0.42, 0.5, 48)
+  const checkGlowRing = new THREE.RingGeometry(0.3, 0.62, 48)
+  const captureHaloRing = new THREE.RingGeometry(0.3, 0.5, 48)
   const dot = new THREE.CircleGeometry(0.12, 24)
   const dotHalo = new THREE.CircleGeometry(0.26, 24)
+  const sharedMarkerGeometries = new Set<THREE.BufferGeometry>([
+    ring,
+    checkRing,
+    checkGlowRing,
+    captureHaloRing,
+    dot,
+    dotHalo
+  ])
+  const clearMarkers = (): void => {
+    for (const child of markers.children) {
+      if (!(child instanceof THREE.Mesh)) continue
+      if (!sharedMarkerGeometries.has(child.geometry)) child.geometry.dispose()
+      const materials: ReadonlyArray<THREE.Material> = Array.isArray(child.material) ? child.material : [child.material]
+      for (const material of materials) material.dispose()
+    }
+    markers.clear()
+  }
   const rune = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.96), new THREE.MeshBasicMaterial({ map: runeTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
   rune.rotation.x = -Math.PI / 2
   rune.visible = false
@@ -175,17 +243,17 @@ export const makeScene = (canvas: HTMLCanvasElement): Scene => {
       return style
     },
     setStyle(set) {
-      const astral = set === "astral"
+      const theme = themes[set]
       style = set
-      hall.group.visible = !astral
-      observatory.group.visible = astral
-      daylight.visible = !astral
-      key.color.setHex(astral ? 0xc8d6ff : 0xfff2dc)
-      key.intensity = astral ? 45 : 70
-      plinth.visible = !astral
-      frame.material = astral ? slate : walnutMaterial
-      scene.background = new THREE.Color(astral ? ASTRAL_BACKGROUND : CLASSIC_BACKGROUND)
-      scene.fog = astral ? astralFog : hallFog
+      hall.group.visible = theme.showHall
+      observatory.group.visible = theme.showObservatory
+      daylight.visible = theme.showDaylight
+      key.color.setHex(theme.keyColor)
+      key.intensity = theme.keyIntensity
+      plinth.visible = theme.showPlinth
+      frame.material = theme.frameMaterial
+      scene.background = new THREE.Color(theme.background)
+      scene.fog = theme.fog
       for (const [square, tile] of squares) {
         const materials = tileMaterials.get(square)
         if (materials !== undefined) tile.material = materials[set]
@@ -204,7 +272,7 @@ export const makeScene = (canvas: HTMLCanvasElement): Scene => {
     },
     highlight({ selected, legal, captures, last, checked }) {
       for (const [square, tile] of squares) {
-        const file = FILES.indexOf(square.charAt(0))
+        const file = fileIndex(square)
         const rank = Number(square.charAt(1)) - 1
         tile.material.color.setHex((file + rank) % 2 === 0 ? TILES[api.pieceSet].dark : TILES[api.pieceSet].light)
         tile.material.emissive.setHex(0)
@@ -214,13 +282,13 @@ export const makeScene = (canvas: HTMLCanvasElement): Scene => {
       rune.visible = selected !== null
       runeLight.intensity = selected === null ? 0 : 4
       if (selected !== null) rune.position.copy(squarePosition(selected)).setY(0.062)
-      markers.clear()
+      clearMarkers()
       checkLight.intensity = 0
       if (checked !== null) {
-        const warning = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 48), new THREE.MeshBasicMaterial({ color: PALETTE.capture, transparent: true, opacity: 0.95, depthWrite: false }))
+        const warning = new THREE.Mesh(checkRing, new THREE.MeshBasicMaterial({ color: PALETTE.capture, transparent: true, opacity: 0.95, depthWrite: false }))
         warning.rotation.x = -Math.PI / 2
         warning.position.copy(squarePosition(checked)).setY(0.065)
-        const glow = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.62, 48), new THREE.MeshBasicMaterial({ color: PALETTE.capture, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }))
+        const glow = new THREE.Mesh(checkGlowRing, new THREE.MeshBasicMaterial({ color: PALETTE.capture, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }))
         glow.rotation.x = -Math.PI / 2
         glow.position.copy(warning.position)
         markers.add(glow, warning)
@@ -232,7 +300,7 @@ export const makeScene = (canvas: HTMLCanvasElement): Scene => {
         const marker = new THREE.Mesh(capture ? ring : dot, new THREE.MeshBasicMaterial({ color: capture ? PALETTE.capture : PALETTE.legal, transparent: true, opacity: 0.95, depthWrite: false }))
         marker.rotation.x = -Math.PI / 2
         marker.position.copy(squarePosition(square)).setY(0.06)
-        const halo = new THREE.Mesh(capture ? new THREE.RingGeometry(0.3, 0.5, 48) : dotHalo, new THREE.MeshBasicMaterial({ color: capture ? PALETTE.capture : PALETTE.legal, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending }))
+        const halo = new THREE.Mesh(capture ? captureHaloRing : dotHalo, new THREE.MeshBasicMaterial({ color: capture ? PALETTE.capture : PALETTE.legal, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending }))
         halo.rotation.x = -Math.PI / 2
         halo.position.copy(marker.position)
         markers.add(halo, marker)
@@ -245,13 +313,12 @@ export const makeScene = (canvas: HTMLCanvasElement): Scene => {
       const hit = raycaster.intersectObjects([...squares.values()], false)[0]
       if (hit === undefined) return null
       const square: unknown = hit.object.userData["square"]
-      return typeof square === "string" ? (square as Square) : null
+      return isSquare(square) ? square : null
     },
     render() {
       const time = clock.getElapsedTime()
       controls.update()
-      if (api.pieceSet === "astral") observatory.update(time)
-      else hall.update(time)
+      themes[api.pieceSet].updateEnvironment(time)
       rune.rotation.z = time * 0.4
       runeLight.intensity = rune.visible ? 3.5 + Math.sin(time * 5) * 0.8 : 0
       for (const marker of markers.children) marker.scale.setScalar(1 + Math.sin(time * 4) * 0.06)

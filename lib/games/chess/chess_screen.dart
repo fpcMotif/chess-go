@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../board/board_widget.dart';
@@ -7,7 +9,6 @@ import 'chess.dart';
 BoardCoord _coord(int sq) => BoardCoord(fileOf(sq), rankOf(sq));
 int _square(BoardCoord c) => squareAt(c.file, c.rank);
 
-/// Local two-player chess with legal-move hints.
 class ChessScreen extends StatefulWidget {
   const ChessScreen({super.key, this.initialFen});
 
@@ -43,7 +44,7 @@ class _ChessScreenState extends State<ChessScreen> {
     if (sel != null &&
         sel != sq &&
         _pos.movesFrom(sel).any((m) => m.to == sq)) {
-      _tryMove(sel, sq, animate: true);
+      unawaited(_tryMove(sel, sq, animate: true));
       return;
     }
     setState(() => _selected = (sel != sq && _ownPiece(sq)) ? sq : null);
@@ -56,7 +57,7 @@ class _ChessScreenState extends State<ChessScreen> {
       setState(() => _selected = f);
       return;
     }
-    _tryMove(f, t, animate: false);
+    unawaited(_tryMove(f, t, animate: false));
   }
 
   Future<void> _tryMove(int from, int to, {required bool animate}) async {
@@ -137,7 +138,6 @@ class _ChessScreenState extends State<ChessScreen> {
     final m = _animate;
     if (m == null) return const {};
     final slides = {_coord(m.to): _coord(m.from)};
-    // Castling also moves the rook.
     if (_game.lastMove == m &&
         _pos[m.to]?.role == Role.king &&
         (m.to - m.from).abs() == 2) {
@@ -273,7 +273,6 @@ class _SidePanel extends StatelessWidget {
   }
 }
 
-/// Draws a piece from the cburnett SVG set (GPLv2+, see assets README).
 class ChessPieceView extends StatelessWidget {
   const ChessPieceView(this.piece, {super.key});
 

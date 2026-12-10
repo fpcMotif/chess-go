@@ -1,9 +1,3 @@
-// Go rules: captures, suicide ban, positional superko, Chinese area
-// scoring with komi. Written from the rules.
-//
-// Points are 0..size*size-1 with index = row * size + col, row 0 at the
-// bottom.
-
 enum Stone {
   black,
   white;
@@ -11,18 +5,15 @@ enum Stone {
   Stone get opposite => this == black ? white : black;
 }
 
-/// Why a move was refused.
 enum GoIllegal { occupied, suicide, superko, gameOver }
 
 class GoScore {
   const GoScore(this.black, this.white, this.komi);
 
-  /// Area: live stones plus surrounded empty points.
   final int black;
   final int white;
   final double komi;
 
-  /// Black minus white, komi included. Positive means black wins.
   double get margin => black - white - komi;
   Stone get winner => margin > 0 ? Stone.black : Stone.white;
 
@@ -42,11 +33,10 @@ class _Snapshot {
   final int? lastMove;
 }
 
-/// A game of Go. Two consecutive passes end play and start scoring, where
-/// players mark dead groups with [toggleDead].
 class GoGame {
   GoGame({this.size = 19, this.komi = 7.5})
-    : board = List.filled(size * size, null) {
+    : assert(size >= 5),
+      board = List.filled(size * size, null) {
     _seen.add(_key(board));
   }
 
@@ -54,20 +44,10 @@ class GoGame {
   final double komi;
   final List<Stone?> board;
   Stone turn = Stone.black;
-
-  /// Consecutive passes.
   int passes = 0;
-
-  /// Stones captured by black and by white.
   final List<int> captures = [0, 0];
-
-  /// Last stone played, or null after a pass or at the start.
   int? lastMove;
-
-  /// Set when a player resigns; that player loses.
   Stone? resigned;
-
-  /// Dead stones marked during scoring.
   final Set<int> dead = {};
 
   final List<_Snapshot> _history = [];
@@ -92,7 +72,6 @@ class GoGame {
   static String _key(List<Stone?> b) =>
       String.fromCharCodes(b.map((s) => s == null ? 46 : 66 + s.index * 21));
 
-  /// The group containing [p] and its liberties.
   (Set<int>, Set<int>) group(List<Stone?> b, int p) {
     final color = b[p];
     final stones = <int>{p};
@@ -112,8 +91,6 @@ class GoGame {
     return (stones, libs);
   }
 
-  /// Board after [turn] plays at [p], plus stones captured, or the reason
-  /// it is illegal.
   (List<Stone?>?, int, GoIllegal?) _tryPlay(int p) {
     if (over) return (null, 0, GoIllegal.gameOver);
     if (board[p] != null) return (null, 0, GoIllegal.occupied);
@@ -143,7 +120,6 @@ class GoGame {
     _Snapshot(List.of(board), turn, passes, List.of(captures), lastMove),
   );
 
-  /// Plays a stone. Returns null on success, else the reason it failed.
   GoIllegal? play(int p) {
     final (b, captured, why) = _tryPlay(p);
     if (why != null) return why;
@@ -190,7 +166,6 @@ class GoGame {
     return true;
   }
 
-  /// Marks or unmarks the whole group at [p] as dead during scoring.
   void toggleDead(int p) {
     if (!scoring || board[p] == null) return;
     final (stones, _) = group(board, p);
@@ -212,11 +187,10 @@ class GoGame {
     }
   }
 
-  /// Owner of each point under area scoring: live stones, and empty or
-  /// dead-stone regions that touch only one colour.
   List<Stone?> territory() {
     final b = [
-      for (var p = 0; p < board.length; p++) dead.contains(p) ? null : board[p],
+      for (var p = 0; p < board.length; p++)
+        if (dead.contains(p)) null else board[p],
     ];
     final owner = List<Stone?>.of(b);
     final done = List.filled(b.length, false);
@@ -254,7 +228,6 @@ class GoGame {
     );
   }
 
-  /// Star points for 9, 13 and 19 boards.
   List<int> get starPoints {
     final e = size >= 13 ? 3 : 2;
     final m = size ~/ 2;

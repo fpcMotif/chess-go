@@ -1,21 +1,29 @@
 import gsap from "gsap"
 import { Board, MoveIntent, makeSimulation, update } from "../simulation.ts"
-import type { Color, Promotion, Square } from "../sim/rules.ts"
+import { PROMOTIONS, isColor, type Color, type PieceSymbol, type Promotion, type Square } from "../sim/rules.ts"
 import type { BoardView } from "../sim/view.ts"
 import { loadCharacters, type PieceSet } from "./characters.ts"
 import { LEVELS, makeEngine, type Engine, type Level } from "./engine.ts"
+import { OPPONENT_MODES, isOpponentMode, isPieceSet } from "./options.ts"
 import { makePieceLayer } from "./pieces.ts"
 import { makeScene } from "./scene.ts"
 import { stockfishTransport } from "./stockfish.ts"
 
-const PROMOTIONS: ReadonlyArray<{ readonly piece: Promotion; readonly label: string }> = [
-  { piece: "q", label: "Queen" },
-  { piece: "r", label: "Rook" },
-  { piece: "b", label: "Bishop" },
-  { piece: "n", label: "Knight" }
-]
+const PROMOTION_LABELS = {
+  q: "Queen",
+  r: "Rook",
+  b: "Bishop",
+  n: "Knight"
+} as const satisfies Record<Promotion, string>
 
-const NAMES = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" } as const
+const NAMES = {
+  p: "pawn",
+  n: "knight",
+  b: "bishop",
+  r: "rook",
+  q: "queen",
+  k: "king"
+} as const satisfies Record<PieceSymbol, string>
 
 const describe = (view: BoardView): string => {
   const side = view.turn === "w" ? "White" : "Black"
@@ -41,7 +49,23 @@ const PANEL_STYLE_KEY = "chess3d.panel-style"
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
-const isLevel = (value: string): value is Level => value in LEVELS
+const readStoredStyle = (): PieceSet => {
+  try {
+    const stored = localStorage.getItem(PANEL_STYLE_KEY)
+    return isPieceSet(stored) ? stored : "classic"
+  } catch {
+    return "classic"
+  }
+}
+
+const writeStoredStyle = (value: PieceSet): boolean => {
+  try {
+    localStorage.setItem(PANEL_STYLE_KEY, value)
+    return true
+  } catch {
+    return false
+  }
+}
 
 const pressOnly = (group: HTMLElement, value: string): void => {
   for (const button of group.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset["value"] === value))
@@ -68,10 +92,7 @@ export const start = async (): Promise<void> => {
     document.documentElement.dataset["style"] = value
     pressOnly(styleChoice, value)
   }
-  let style: PieceSet = "classic"
-  try {
-    style = localStorage.getItem(PANEL_STYLE_KEY) === "astral" ? "astral" : "classic"
-  } catch {}
+  const style = readStoredStyle()
   applyStyle(style)
 
   status.textContent = "Summoning the pieces…"
@@ -82,13 +103,11 @@ export const start = async (): Promise<void> => {
   scene.setStyle(style)
   styleChoice.addEventListener("click", (event) => {
     const value = event.target instanceof HTMLButtonElement ? event.target.dataset["value"] : undefined
-    if ((value !== "classic" && value !== "astral") || value === scene.pieceSet) return
+    if (!isPieceSet(value) || value === scene.pieceSet) return
     applyStyle(value)
     scene.setStyle(value)
     pieces.restyle()
-    try {
-      localStorage.setItem(PANEL_STYLE_KEY, value)
-    } catch {}
+    writeStoredStyle(value)
   })
   let runtime = makeSimulation()
   let view = runtime.inspect(Board)
@@ -131,12 +150,14 @@ export const start = async (): Promise<void> => {
   }
 
   const refresh = async (): Promise<void> => {
+    const currentRound = round
     view = runtime.inspect(Board)
     const smashed = view.lastMove !== null && view.lastMove.capturedAt !== null
     paint()
     if (smashed) gsap.fromTo(status, { opacity: 0, y: STATUS_RISE }, { opacity: 1, y: 0, duration: 0.2, delay: 0.85, ease: "power2.out" })
     busy = true
     await pieces.sync(view)
+    if (currentRound !== round) return
     busy = false
     if (view.outcome.kind !== "playing") {
       gsap.fromTo(status, { scale: 1 }, { scale: 1.15, yoyo: true, repeat: 1, duration: 0.25 })
@@ -184,12 +205,12 @@ export const start = async (): Promise<void> => {
 
   const choosePromotion = (from: Square, to: Square): void => {
     promotion.replaceChildren(
-      ...PROMOTIONS.map((option) => {
+      ...PROMOTIONS.map((piece) => {
         const button = document.createElement("button")
-        button.textContent = option.label
+        button.textContent = PROMOTION_LABELS[piece]
         button.addEventListener("click", () => {
           promotion.hidden = true
-          send(from, to, option.piece)
+          send(from, to, piece)
         })
         return button
       })
@@ -243,10 +264,11 @@ export const start = async (): Promise<void> => {
 
   opponentChoice.addEventListener("click", (event) => {
     const value = event.target instanceof Element ? event.target.closest("button")?.dataset["value"] : undefined
-    if (value === undefined) return
-    opponent = isLevel(value) ? value : null
-    const leavingDemo = demo && value !== "demo"
-    demo = value === "demo"
+    if (!isOpponentMode(value)) return
+    const mode = OPPONENT_MODES[value]
+    const leavingDemo = demo && mode.kind !== "demo"
+    opponent = mode.kind === "engine" ? mode.level : null
+    demo = mode.kind === "demo"
     scene.controls.autoRotate = demo
     pressOnly(opponentChoice, value)
     sideField.hidden = opponent === null
@@ -262,7 +284,7 @@ export const start = async (): Promise<void> => {
 
   sideChoice.addEventListener("click", (event) => {
     const value = event.target instanceof HTMLButtonElement ? event.target.dataset["value"] : undefined
-    if (value !== "w" && value !== "b") return
+    if (!isColor(value)) return
     human = value
     pressOnly(sideChoice, value)
     seat(value)
@@ -272,6 +294,10 @@ export const start = async (): Promise<void> => {
   reset.addEventListener("click", newGame)
 
   window.addEventListener("resize", () => scene.resize())
+  window.addEventListener("pagehide", () => {
+    engine?.close()
+    engine = null
+  })
   void refresh()
   const frame = (): void => {
     scene.render()

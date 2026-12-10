@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
-/// A Go or gomoku stone. [marker] draws a small ring (last move).
+const _white = Color(0xFFFFFFFF);
+const _black = Color(0xFF000000);
+
 class StoneView extends StatelessWidget {
   const StoneView({
     super.key,
@@ -13,8 +15,6 @@ class StoneView extends StatelessWidget {
 
   final bool black;
   final bool marker;
-
-  /// Drawn translucent, e.g. a stone marked dead.
   final bool faded;
 
   @override
@@ -45,7 +45,7 @@ class _StonePainter extends CustomPainter {
           center: const Alignment(-0.35, -0.35),
           colors: black
               ? const [Color(0xFF5A5A5A), Color(0xFF0A0A0A)]
-              : const [Color(0xFFFFFFFF), Color(0xFFCFCFCF)],
+              : const [_white, Color(0xFFCFCFCF)],
         ).createShader(rect),
     );
     canvas.drawCircle(
@@ -63,7 +63,7 @@ class _StonePainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = r * 0.14
-          ..color = black ? Colors.white : Colors.black,
+          ..color = black ? _white : _black,
       );
     }
   }
@@ -73,7 +73,6 @@ class _StonePainter extends CustomPainter {
       old.black != black || old.marker != marker;
 }
 
-/// A round xiangqi piece with its Chinese character.
 class XiangqiPieceView extends StatelessWidget {
   const XiangqiPieceView({
     super.key,
@@ -125,8 +124,6 @@ class XiangqiPieceView extends StatelessWidget {
   }
 }
 
-/// A pentagonal shogi piece. Gote pieces point down. Promoted pieces
-/// show their glyph in red.
 class ShogiPieceView extends StatelessWidget {
   const ShogiPieceView({
     super.key,
@@ -158,7 +155,7 @@ class ShogiPieceView extends StatelessWidget {
                 style: TextStyle(
                   fontSize: box.biggest.shortestSide * 0.48,
                   height: 1,
-                  color: promoted ? const Color(0xFFC62828) : Colors.black,
+                  color: promoted ? const Color(0xFFC62828) : _black,
                 ),
               ),
             ),
@@ -180,7 +177,7 @@ class _PentagonPainter extends CustomPainter {
       ..lineTo(w * 0.12, h * 0.94)
       ..lineTo(w * 0.2, h * 0.2)
       ..close();
-    canvas.drawShadow(path, Colors.black, 1.5, false);
+    canvas.drawShadow(path, _black, 1.5, false);
     canvas.drawPath(path, Paint()..color = const Color(0xFFF3D9A4));
     canvas.drawPath(
       path,

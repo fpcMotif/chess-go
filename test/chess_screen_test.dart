@@ -2,7 +2,7 @@ import 'package:chess_go/board/board_widget.dart';
 import 'package:chess_go/games/chess/chess.dart';
 import 'package:chess_go/games/chess/chess_screen.dart';
 import 'package:chess_go/main.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 import 'package:flutter_test/flutter_test.dart';
 
 final _board = find.byKey(const ValueKey('chess-board'));
@@ -126,5 +126,23 @@ void main() {
     expect(_boardWidget(t).selected, isNull); // d7 is black's
     await _tap(t, 'd7'); // screen spot of e2 when flipped
     expect(_boardWidget(t).selected, const BoardCoord(4, 1));
+  });
+
+  testWidgets('new game resets board, moves, and status', (t) async {
+    await _pumpScreen(t);
+    await _tap(t, 'e2');
+    await _tap(t, 'e4');
+    await _tap(t, 'e7');
+    await _tap(t, 'e5');
+    expect(find.byKey(const ValueKey('piece-e4')), findsOneWidget);
+    expect(find.text('1. e4  e5'), findsOneWidget);
+
+    await t.tap(find.byTooltip('New game'));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('piece-e2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('piece-e4')), findsNothing);
+    expect(find.text('1. e4  e5'), findsNothing);
+    expect(_status(t), 'White to move');
+    expect(_boardWidget(t).lastMove, isEmpty);
   });
 }

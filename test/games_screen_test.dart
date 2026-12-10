@@ -6,7 +6,7 @@ import 'package:chess_go/games/gomoku/gomoku_screen.dart';
 import 'package:chess_go/games/shogi/shogi_screen.dart';
 import 'package:chess_go/games/xiangqi/xiangqi_screen.dart';
 import 'package:chess_go/main.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 import 'package:flutter_test/flutter_test.dart';
 
 /// Screen centre of a board point (board not flipped).
@@ -83,6 +83,61 @@ void main() {
       await tapAt(t, k, 0, 0);
       expect(find.text('Suicide is not allowed'), findsOneWidget);
       expect(status(t), 'Black to move');
+    });
+
+    testWidgets('resign ends game and undo resumes', (t) async {
+      await pump(t, const GoScreen(size: 9));
+      await t.tap(find.text('Resign'));
+      await t.pumpAndSettle();
+      expect(status(t), 'White wins by resignation');
+      expect(find.text('Resign'), findsNothing);
+      await t.tap(find.byTooltip('Undo'));
+      await t.pumpAndSettle();
+      expect(status(t), 'Black to move');
+      expect(find.text('Resign'), findsOneWidget);
+    });
+
+    testWidgets('board size menu switches between 9, 13, and 19', (t) async {
+      await pump(t, const GoScreen());
+      expect(find.text('Go 19×19'), findsOneWidget);
+      expect(t.widget<BoardWidget>(find.byKey(const ValueKey(k))).files, 19);
+
+      await t.tap(find.byTooltip('Board size'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('New 9×9 game'));
+      await t.pumpAndSettle();
+      expect(find.text('Go 9×9'), findsOneWidget);
+      expect(t.widget<BoardWidget>(find.byKey(const ValueKey(k))).files, 9);
+
+      await t.tap(find.byTooltip('Board size'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('New 13×13 game'));
+      await t.pumpAndSettle();
+      expect(find.text('Go 13×13'), findsOneWidget);
+      expect(t.widget<BoardWidget>(find.byKey(const ValueKey(k))).files, 13);
+    });
+
+    testWidgets('tapping a stone group during scoring toggles dead live', (
+      t,
+    ) async {
+      await pump(t, const GoScreen(size: 9));
+      await tapAt(t, k, 0, 0); // B
+      await tapAt(t, k, 8, 8); // W
+      await t.tap(find.text('Pass'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Pass'));
+      await t.pumpAndSettle();
+      expect(status(t), 'Game over: W+7.5');
+
+      // Tap white stone at (8,8) to mark dead: black claims whole 9x9 area.
+      await tapAt(t, k, 8, 8);
+      expect(status(t), 'Game over: B+73.5');
+      final faded = t.widget<StoneView>(find.byKey(const ValueKey('stone-80')));
+      expect(faded.faded, isTrue);
+
+      // Tap again to mark alive.
+      await tapAt(t, k, 8, 8);
+      expect(status(t), 'Game over: W+7.5');
     });
   });
 
@@ -177,6 +232,37 @@ void main() {
       expect(status(t), 'Black to move');
       final b = t.widget<BoardWidget>(find.byKey(const ValueKey(k)));
       expect(b.pieces[const BoardCoord(7, 7)], isNot(isA<StoneView>()));
+    });
+
+    testWidgets('rules menu switches gomoku variant', (t) async {
+      await pump(t, const GomokuScreen());
+      expect(find.text('Gomoku: Freestyle'), findsOneWidget);
+      await t.tap(find.byTooltip('Rules'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('New Renju'));
+      await t.pumpAndSettle();
+      expect(find.text('Gomoku: Renju'), findsOneWidget);
+    });
+
+    test('renjuForbiddenPoints pruning matches brute force', () {
+      final g = GomokuGame(variant: GomokuVariant.renju);
+      for (final (b, w) in [
+        ((3, 7), (0, 0)),
+        ((5, 7), (2, 0)),
+        ((7, 7), (4, 0)),
+        ((9, 7), (6, 0)),
+        ((6, 5), (8, 0)),
+        ((6, 6), (10, 0)),
+      ]) {
+        expect(g.play(g.index(b.$1, b.$2)), isTrue);
+        expect(g.play(g.index(w.$1, w.$2)), isTrue);
+      }
+      final bruteForce = {
+        for (var p = 0; p < g.board.length; p++)
+          if (g.board[p] == null && g.forbidden(p) != null) p,
+      };
+      expect(bruteForce, isNotEmpty);
+      expect(renjuForbiddenPoints(g), bruteForce);
     });
   });
 }
