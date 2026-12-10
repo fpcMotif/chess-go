@@ -25,7 +25,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: dart format --output=none --set-exit-if-changed lib test integration_test
-      - run: flutter analyze
+      - run: flutter analyze --fatal-infos --fatal-warnings
       - run: flutter test
       - run: flutter test --platform chrome
 

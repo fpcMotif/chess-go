@@ -1,14 +1,23 @@
 import 'package:flutter/foundation.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'games/chess/chess_screen.dart';
 
-void main() {
+bool _licensesRegistered = false;
+
+void registerLicenses() {
+  if (_licensesRegistered) return;
+  _licensesRegistered = true;
   LicenseRegistry.addLicense(() async* {
     yield const LicenseEntryWithLineBreaks([
       'cburnett chess pieces',
     ], 'Chess piece images by Colin M.L. Burnett, licensed GPLv2 or later.');
   });
+}
+
+void main() {
+  registerLicenses();
   runApp(const ChessGoApp());
 }
 
@@ -78,9 +87,9 @@ class HomeScreen extends StatelessWidget {
               trailing: const Icon(Icons.chevron_right),
               onTap: g.builder == null
                   ? null
-                  : () => Navigator.push(
+                  : () => Navigator.push<void>(
                       context,
-                      MaterialPageRoute(builder: g.builder!),
+                      MaterialPageRoute<void>(builder: g.builder!),
                     ),
             ),
         ],
