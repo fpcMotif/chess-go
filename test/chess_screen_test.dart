@@ -83,6 +83,7 @@ void main() {
     await g.up();
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('piece-f3')), findsOneWidget);
+    expect(_boardWidget(t).slides, isEmpty);
     expect(_status(t), 'Black to move');
   });
 
@@ -115,6 +116,8 @@ void main() {
     await t.tap(find.byTooltip('Undo'));
     await t.pumpAndSettle();
     expect(_status(t), 'Black to move');
+    expect(_boardWidget(t).check, isNull);
+    expect(_boardWidget(t).slides, isEmpty);
   });
 
   testWidgets('flip maps taps to the other side', (t) async {

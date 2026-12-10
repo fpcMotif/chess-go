@@ -18,8 +18,13 @@ enum Role {
   const Role(this.letter);
   final String letter;
 
-  static Role fromLetter(String c) =>
-      Role.values.firstWhere((r) => r.letter == c.toLowerCase());
+  static Role fromLetter(String c) {
+    final lower = c.toLowerCase();
+    for (final r in Role.values) {
+      if (r.letter == lower) return r;
+    }
+    throw FormatException('bad piece: $c');
+  }
 }
 
 class Piece {
@@ -130,7 +135,9 @@ class Position {
 
   factory Position.fromFen(String fen) {
     final parts = fen.trim().split(RegExp(r'\s+'));
-    if (parts.length < 4) throw FormatException('bad FEN: $fen');
+    if (parts.length < 4 || parts.length > 6) {
+      throw FormatException('bad FEN: $fen');
+    }
     final board = List<Piece?>.filled(64, null);
     final rows = parts[0].split('/');
     if (rows.length != 8) throw FormatException('bad FEN board: $fen');
@@ -140,6 +147,7 @@ class Position {
       for (final c in rows[i].split('')) {
         final n = int.tryParse(c);
         if (n != null) {
+          if (n < 1 || n > 8) throw FormatException('bad FEN row: ${rows[i]}');
           file += n;
         } else {
           if (file > 7) throw FormatException('bad FEN row: ${rows[i]}');
@@ -156,13 +164,25 @@ class Position {
       final s => throw FormatException('bad FEN side: $s'),
     };
     var castling = 0;
-    if (parts[2].contains('K')) castling |= Castling.whiteKing;
-    if (parts[2].contains('Q')) castling |= Castling.whiteQueen;
-    if (parts[2].contains('k')) castling |= Castling.blackKing;
-    if (parts[2].contains('q')) castling |= Castling.blackQueen;
+    if (parts[2] != '-') {
+      for (final ch in parts[2].split('')) {
+        final flag = switch (ch) {
+          'K' => Castling.whiteKing,
+          'Q' => Castling.whiteQueen,
+          'k' => Castling.blackKing,
+          'q' => Castling.blackQueen,
+          _ => throw FormatException('bad FEN castling: ${parts[2]}'),
+        };
+        if (castling & flag != 0) {
+          throw FormatException('bad FEN castling: ${parts[2]}');
+        }
+        castling |= flag;
+      }
+    }
     final ep = parts[3] == '-' ? null : parseSquare(parts[3]);
     final half = parts.length > 4 ? int.parse(parts[4]) : 0;
     final full = parts.length > 5 ? int.parse(parts[5]) : 1;
+    if (half < 0 || full < 1) throw FormatException('bad FEN clocks: $fen');
     return Position._(List.unmodifiable(board), turn, castling, ep, half, full);
   }
 
@@ -539,9 +559,11 @@ class ChessGame {
   Move? get lastMove => _moves.isEmpty ? null : _moves.last;
 
   void play(Move m) {
-    _sans.add(position.san(m));
-    _positions.add(position.play(m));
+    final next = position.play(m);
+    final san = position.san(m);
+    _positions.add(next);
     _moves.add(m);
+    _sans.add(san);
   }
 
   void playSan(String san) => play(position.parseSan(san));

@@ -254,6 +254,8 @@ export const start = async (): Promise<void> => {
   const newGame = (): void => {
     round += 1
     thinking = false
+    busy = false
+    pieces.cancel()
     runtime = makeSimulation()
     selected = null
     promotion.hidden = true

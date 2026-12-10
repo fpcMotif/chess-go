@@ -180,6 +180,38 @@ describe("chess simulation", () => {
   test("the same position three times is a draw", () => {
     const view = play([["g1", "f3"], ["g8", "f6"], ["f3", "g1"], ["f6", "g8"], ["g1", "f3"], ["g8", "f6"], ["f3", "g1"], ["f6", "g8"]])
     expect(view.outcome).toEqual({ kind: "draw", reason: "threefold repetition" })
+    // Pin pre-existing claimable-draw semantics: legal moves remain available and playable.
+    expect(view.legal.length).toBeGreaterThan(0)
+    const runtime = makeSimulation()
+    for (const move of [
+      ["g1", "f3"], ["g8", "f6"], ["f3", "g1"], ["f6", "g8"],
+      ["g1", "f3"], ["g8", "f6"], ["f3", "g1"], ["f6", "g8"]
+    ] as const) {
+      step(runtime, move)
+    }
+    step(runtime, ["e2", "e4"])
+    expect(runtime.inspect(Board).history.at(-1)).toBe("e4")
+  })
+
+  test("untouched pieces preserve entity ids across moves, captures, and castling", () => {
+    const runtime = makeSimulation()
+    const initial = runtime.inspect(Board)
+    const idOf = (view: ReturnType<typeof play>, sq: Square) => pieceAt(view, sq)?.id
+    const whiteKingId = idOf(initial, "e1")
+    const whiteKRookId = idOf(initial, "h1")
+    const whiteQRookId = idOf(initial, "a1")
+    const blackKingId = idOf(initial, "e8")
+    for (const move of [
+      ["e2", "e4"], ["d7", "d5"], ["e4", "d5"], ["d8", "d5"],
+      ["g1", "f3"], ["b8", "c6"], ["f1", "c4"], ["g8", "f6"], ["e1", "g1"]
+    ] as const) {
+      step(runtime, move)
+    }
+    const after = runtime.inspect(Board)
+    expect(idOf(after, "g1")).toBe(whiteKingId)
+    expect(idOf(after, "f1")).toBe(whiteKRookId)
+    expect(idOf(after, "a1")).toBe(whiteQRookId)
+    expect(idOf(after, "e8")).toBe(blackKingId)
   })
 
   test("insufficient material is a draw", () => {
@@ -258,6 +290,66 @@ describe("chess simulation", () => {
     const after = runtime.inspect(Board)
     expect(after.history).toEqual([...expected.history, "e6"])
     expect(after.turn).toBe("w")
+  })
+
+  test("restores committed v0 snapshot fixture cleanly (guards schema migrations)", () => {
+    const v0Fixture: unknown = {
+      version: 2,
+      gameVersion: 0,
+      nextEntity: 33,
+      entities: [
+        { id: 1, components: { "Chess/Piece": { color: "b", kind: "r" }, "Chess/At": "a8" } },
+        { id: 2, components: { "Chess/Piece": { color: "b", kind: "n" }, "Chess/At": "b8" } },
+        { id: 3, components: { "Chess/Piece": { color: "b", kind: "b" }, "Chess/At": "c8" } },
+        { id: 4, components: { "Chess/Piece": { color: "b", kind: "q" }, "Chess/At": "d8" } },
+        { id: 5, components: { "Chess/Piece": { color: "b", kind: "k" }, "Chess/At": "e8" } },
+        { id: 6, components: { "Chess/Piece": { color: "b", kind: "b" }, "Chess/At": "f8" } },
+        { id: 7, components: { "Chess/Piece": { color: "b", kind: "n" }, "Chess/At": "g8" } },
+        { id: 8, components: { "Chess/Piece": { color: "b", kind: "r" }, "Chess/At": "h8" } },
+        { id: 9, components: { "Chess/Piece": { color: "b", kind: "p" }, "Chess/At": "a7" } },
+        { id: 10, components: { "Chess/Piece": { color: "b", kind: "p" }, "Chess/At": "b7" } },
+        { id: 11, components: { "Chess/Piece": { color: "b", kind: "p" }, "Chess/At": "c7" } },
+        { id: 13, components: { "Chess/Piece": { color: "b", kind: "p" }, "Chess/At": "e7" } },
+        { id: 14, components: { "Chess/Piece": { color: "b", kind: "p" }, "Chess/At": "f7" } },
+        { id: 15, components: { "Chess/Piece": { color: "b", kind: "p" }, "Chess/At": "g7" } },
+        { id: 16, components: { "Chess/Piece": { color: "b", kind: "p" }, "Chess/At": "h7" } },
+        { id: 17, components: { "Chess/Piece": { color: "w", kind: "p" }, "Chess/At": "a2" } },
+        { id: 18, components: { "Chess/Piece": { color: "w", kind: "p" }, "Chess/At": "b2" } },
+        { id: 19, components: { "Chess/Piece": { color: "w", kind: "p" }, "Chess/At": "c2" } },
+        { id: 20, components: { "Chess/Piece": { color: "w", kind: "p" }, "Chess/At": "d2" } },
+        { id: 21, components: { "Chess/Piece": { color: "w", kind: "p" }, "Chess/At": "d5" } },
+        { id: 22, components: { "Chess/Piece": { color: "w", kind: "p" }, "Chess/At": "f2" } },
+        { id: 23, components: { "Chess/Piece": { color: "w", kind: "p" }, "Chess/At": "g2" } },
+        { id: 24, components: { "Chess/Piece": { color: "w", kind: "p" }, "Chess/At": "h2" } },
+        { id: 25, components: { "Chess/Piece": { color: "w", kind: "r" }, "Chess/At": "a1" } },
+        { id: 26, components: { "Chess/Piece": { color: "w", kind: "n" }, "Chess/At": "b1" } },
+        { id: 27, components: { "Chess/Piece": { color: "w", kind: "b" }, "Chess/At": "c1" } },
+        { id: 28, components: { "Chess/Piece": { color: "w", kind: "q" }, "Chess/At": "d1" } },
+        { id: 29, components: { "Chess/Piece": { color: "w", kind: "k" }, "Chess/At": "e1" } },
+        { id: 30, components: { "Chess/Piece": { color: "w", kind: "b" }, "Chess/At": "f1" } },
+        { id: 31, components: { "Chess/Piece": { color: "w", kind: "n" }, "Chess/At": "g1" } },
+        { id: 32, components: { "Chess/Piece": { color: "w", kind: "r" }, "Chess/At": "h1" } }
+      ],
+      relations: {},
+      resources: {
+        "Chess/Record": {
+          history: ["e4", "d5", "exd5"],
+          lastMove: { san: "exd5", from: "e4", to: "d5", color: "w", capturedAt: "d5", rook: null, promotion: null }
+        }
+      },
+      machines: {},
+      scopes: {}
+    }
+    const runtime = makeSimulation()
+    const restored = runtime.restore(v0Fixture)
+    expect(restored.ok).toBe(true)
+    const view = runtime.inspect(Board)
+    expect(view.pieces).toHaveLength(31)
+    expect(view.turn).toBe("b")
+    expect(view.history).toEqual(["e4", "d5", "exd5"])
+    expect(pieceAt(view, "d5")).toEqual({ id: 21, color: "w", kind: "p", square: "d5" })
+    step(runtime, ["d8", "d5"])
+    expect(runtime.inspect(Board).history).toEqual(["e4", "d5", "exd5", "Qxd5"])
   })
 
   test("invalid snapshots fail restore and leave the world untouched", () => {

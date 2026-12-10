@@ -210,14 +210,40 @@ void main() {
         () => Position.fromFen('8/8/8/8/8/8/8/8 x - - 0 1'),
         throwsFormatException,
       );
+      expect(() => Position.fromFen('$startFen extra'), throwsFormatException);
+      expect(
+        () => Position.fromFen('8/8/8/8/8/8/8/8 w KQx - 0 1'),
+        throwsFormatException,
+      );
+      expect(
+        () => Position.fromFen('8/8/8/8/8/8/8/8 w KK - 0 1'),
+        throwsFormatException,
+      );
+      expect(
+        () => Position.fromFen('7z/8/8/8/8/8/8/8 w - - 0 1'),
+        throwsFormatException,
+      );
+      expect(
+        () => Position.fromFen('8/8/8/8/8/8/8/8 w - - -1 1'),
+        throwsFormatException,
+      );
+      expect(
+        () => Position.fromFen('8/8/8/8/8/8/8/8 w - - 0 0'),
+        throwsFormatException,
+      );
       expect(() => Position.initial().board[0] = null, throwsUnsupportedError);
     },
   );
 
-  test('illegal move throws', () {
+  test('illegal move throws and keeps ChessGame histories atomic', () {
     expect(
       () => Position.initial().play(Move.fromUci('e2e5')),
       throwsArgumentError,
     );
+    final g = ChessGame();
+    expect(() => g.play(Move.fromUci('e2e5')), throwsArgumentError);
+    expect(g.moves, isEmpty);
+    expect(g.sanHistory, isEmpty);
+    expect(g.position.fen, startFen);
   });
 }
