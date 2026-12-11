@@ -1,7 +1,4 @@
-// Chess rules: move generation, FEN, SAN, game-end detection.
 // Written from the rules; API shape inspired by chess.js (BSD-2).
-//
-// Squares are 0..63 with a1 = 0, h1 = 7, a8 = 56, h8 = 63.
 
 enum Side {
   white,
@@ -21,8 +18,13 @@ enum Role {
   const Role(this.letter);
   final String letter;
 
-  static Role fromLetter(String c) =>
-      Role.values.firstWhere((r) => r.letter == c.toLowerCase());
+  static Role fromLetter(String c) {
+    final lower = c.toLowerCase();
+    for (final r in Role.values) {
+      if (r.letter == lower) return r;
+    }
+    throw FormatException('bad piece: $c');
+  }
 }
 
 class Piece {
@@ -67,7 +69,6 @@ class Move {
   final int to;
   final Role? promotion;
 
-  /// UCI notation, e.g. e2e4, e7e8q.
   String get uci =>
       '${squareName(from)}${squareName(to)}${promotion?.letter ?? ''}';
 
@@ -106,7 +107,6 @@ const _bishopDirs = [
 
 const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
-/// Castling rights as a bitmask.
 abstract final class Castling {
   static const whiteKing = 1;
   static const whiteQueen = 2;
@@ -114,7 +114,6 @@ abstract final class Castling {
   static const blackQueen = 8;
 }
 
-/// Immutable chess position.
 class Position {
   Position._(
     this.board,
@@ -123,14 +122,11 @@ class Position {
     this.epSquare,
     this.halfmoves,
     this.fullmoves,
-  );
+  ) : assert(board.length == 64);
 
-  /// 64 squares, a1 first.
   final List<Piece?> board;
   final Side turn;
   final int castling;
-
-  /// Square a pawn can capture onto en passant, or null.
   final int? epSquare;
   final int halfmoves;
   final int fullmoves;
@@ -139,7 +135,9 @@ class Position {
 
   factory Position.fromFen(String fen) {
     final parts = fen.trim().split(RegExp(r'\s+'));
-    if (parts.length < 4) throw FormatException('bad FEN: $fen');
+    if (parts.length < 4 || parts.length > 6) {
+      throw FormatException('bad FEN: $fen');
+    }
     final board = List<Piece?>.filled(64, null);
     final rows = parts[0].split('/');
     if (rows.length != 8) throw FormatException('bad FEN board: $fen');
@@ -149,6 +147,7 @@ class Position {
       for (final c in rows[i].split('')) {
         final n = int.tryParse(c);
         if (n != null) {
+          if (n < 1 || n > 8) throw FormatException('bad FEN row: ${rows[i]}');
           file += n;
         } else {
           if (file > 7) throw FormatException('bad FEN row: ${rows[i]}');
@@ -159,15 +158,31 @@ class Position {
       }
       if (file != 8) throw FormatException('bad FEN row: ${rows[i]}');
     }
-    final turn = parts[1] == 'b' ? Side.black : Side.white;
+    final turn = switch (parts[1]) {
+      'w' => Side.white,
+      'b' => Side.black,
+      final s => throw FormatException('bad FEN side: $s'),
+    };
     var castling = 0;
-    if (parts[2].contains('K')) castling |= Castling.whiteKing;
-    if (parts[2].contains('Q')) castling |= Castling.whiteQueen;
-    if (parts[2].contains('k')) castling |= Castling.blackKing;
-    if (parts[2].contains('q')) castling |= Castling.blackQueen;
+    if (parts[2] != '-') {
+      for (final ch in parts[2].split('')) {
+        final flag = switch (ch) {
+          'K' => Castling.whiteKing,
+          'Q' => Castling.whiteQueen,
+          'k' => Castling.blackKing,
+          'q' => Castling.blackQueen,
+          _ => throw FormatException('bad FEN castling: ${parts[2]}'),
+        };
+        if (castling & flag != 0) {
+          throw FormatException('bad FEN castling: ${parts[2]}');
+        }
+        castling |= flag;
+      }
+    }
     final ep = parts[3] == '-' ? null : parseSquare(parts[3]);
     final half = parts.length > 4 ? int.parse(parts[4]) : 0;
     final full = parts.length > 5 ? int.parse(parts[5]) : 1;
+    if (half < 0 || full < 1) throw FormatException('bad FEN clocks: $fen');
     return Position._(List.unmodifiable(board), turn, castling, ep, half, full);
   }
 
@@ -200,7 +215,6 @@ class Position {
         '$halfmoves $fullmoves';
   }
 
-  /// FEN without move counters, used for repetition detection.
   String get repetitionKey => fen.split(' ').take(4).join(' ');
 
   Piece? operator [](int sq) => board[sq];
@@ -213,7 +227,6 @@ class Position {
     return null;
   }
 
-  /// Whether [sq] is attacked by any piece of [by].
   bool isAttacked(int sq, Side by) {
     final f = fileOf(sq), r = rankOf(sq);
     Piece? at(int df, int dr) {
@@ -380,12 +393,10 @@ class Position {
 
   List<Move>? _legalCache;
 
-  /// All legal moves for the side to move.
   List<Move> get legalMoves => _legalCache ??= List.unmodifiable(
     _pseudoLegal().where((m) => !_play(m).isSideInCheck(turn)),
   );
 
-  /// Legal moves starting at [from].
   List<Move> movesFrom(int from) =>
       legalMoves.where((m) => m.from == from).toList();
 
@@ -403,7 +414,6 @@ class Position {
   bool isCastle(Move m) =>
       board[m.from]?.role == Role.king && (m.to - m.from).abs() == 2;
 
-  /// Plays a legal move and returns the new position.
   Position play(Move m) {
     if (!isLegal(m)) throw ArgumentError('illegal move $m in $fen');
     return _play(m);
@@ -465,12 +475,10 @@ class Position {
       minors.add((p.role, (fileOf(sq) + rankOf(sq)) % 2));
     }
     if (minors.length <= 1) return true;
-    // Only bishops, all on the same colour.
     return minors.every((m) => m.$1 == Role.bishop) &&
         minors.map((m) => m.$2).toSet().length == 1;
   }
 
-  /// Standard algebraic notation for a legal move, with +/# suffix.
   String san(Move m) {
     final p = board[m.from]!;
     String s;
@@ -510,7 +518,6 @@ class Position {
     return s;
   }
 
-  /// Parses SAN (tolerates missing +/# and 0-0 castling).
   Move parseSan(String san) {
     final clean = san.replaceAll(RegExp(r'[+#!?]'), '').replaceAll('0', 'O');
     for (final m in legalMoves) {
@@ -519,7 +526,6 @@ class Position {
     throw FormatException('illegal SAN "$san" in $fen');
   }
 
-  /// Number of leaf nodes at [depth]; used to verify move generation.
   int perft(int depth) {
     if (depth == 0) return 1;
     final moves = legalMoves;
@@ -540,7 +546,6 @@ enum Outcome {
   threefold,
 }
 
-/// A game: list of positions and moves with undo and draw detection.
 class ChessGame {
   ChessGame([Position? start]) : _positions = [start ?? Position.initial()];
 
@@ -554,9 +559,11 @@ class ChessGame {
   Move? get lastMove => _moves.isEmpty ? null : _moves.last;
 
   void play(Move m) {
-    _sans.add(position.san(m));
-    _positions.add(position.play(m));
+    final next = position.play(m);
+    final san = position.san(m);
+    _positions.add(next);
     _moves.add(m);
+    _sans.add(san);
   }
 
   void playSan(String san) => play(position.parseSan(san));
@@ -582,7 +589,6 @@ class ChessGame {
     return null;
   }
 
-  /// Winner if the game ended in checkmate.
   Side? get winner =>
       outcome == Outcome.checkmate ? position.turn.opposite : null;
 }
