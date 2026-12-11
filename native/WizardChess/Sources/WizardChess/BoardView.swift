@@ -26,26 +26,29 @@ final class ArenaView: ARView {
     }
   }
 
-  func film(into dir: URL, model: GameModel, scenes: [(setup: [String], moves: [String])]) async {
+  func film(into dir: URL, model: GameModel, scenes: [ChoreographedScene]) async {
     filming = true
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     var frame = 0
     func shoot() async {
       arena.tick(1 / 30)
       try? await Task.sleep(for: .milliseconds(40))
-      let image = await withCheckedContinuation { done in snapshot(saveToHDR: false) { done.resume(returning: $0) } }
+      let image = await withCheckedContinuation { done in
+        snapshot(saveToHDR: false) { done.resume(returning: $0) }
+      }
       if let tiff = image?.tiffRepresentation,
-        let jpg = NSBitmapImageRep(data: tiff)?.representation(using: .jpeg, properties: [.compressionFactor: 0.85])
+        let jpg = NSBitmapImageRep(data: tiff)?.representation(
+          using: .jpeg, properties: [.compressionFactor: 0.85])
       {
         try? jpg.write(to: dir.appending(path: String(format: "frame_%04d.jpg", frame)))
       }
       frame += 1
     }
     for scene in scenes {
-      model.stage(scene.setup)
+      model.stage(scene.setupSans)
       try? await Task.sleep(for: .seconds(1.5))
       for _ in 0..<6 { await shoot() }
-      for san in scene.moves {
+      for san in scene.actionSans {
         model.playSan(san)
         try? await Task.sleep(for: .milliseconds(200))
         var n = 0
@@ -98,19 +101,18 @@ final class ArenaView: ARView {
 
 struct BoardView: NSViewRepresentable {
   let model: GameModel
+  let launchMode: LaunchMode
 
   func makeNSView(context: Context) -> ArenaView {
     let view = ArenaView(frame: .zero)
     view.onTapSquare = { [model] sq in model.tap(sq) }
-    if let path = CommandLine.arguments.first(where: { $0.hasPrefix("--film=") })?.dropFirst(7) {
+    updateNSView(view, context: context)
+    if case .film(let outputPath) = launchMode {
       Task {
         await view.film(
-          into: URL(filePath: String(path)), model: model,
-          scenes: [
-            (["e4", "d5"], ["exd5", "Qxd5"]), (["e4", "d5", "Nf3", "e5"], ["Nxe5"]),
-            (["e4", "e5", "Bc4", "Nc6"], ["Bxf7+"]), (["h4", "g5", "hxg5", "h5"], ["Rxh5"]),
-            (["f3", "e5", "g4"], ["Qh4#"]),
-          ])
+          into: URL(filePath: outputPath),
+          model: model,
+          scenes: ChoreographedScene.trailerScenes)
       }
     }
     return view
@@ -121,7 +123,7 @@ struct BoardView: NSViewRepresentable {
     view.arena.sync(
       BoardSnapshot(
         position: model.position, selected: model.selected, hints: model.hints,
-        lastMove: model.game.lastMove, check: model.checkSquare, mated: model.matedSquare, flipped: model.flipped,
-        effect: model.effect, saga: model.saga))
+        lastMove: model.game.lastMove, check: model.checkSquare, mated: model.matedSquare,
+        flipped: model.flipped, effect: model.effect, saga: model.saga))
   }
 }

@@ -1,20 +1,24 @@
 import ChessCore
 import Observation
 
-struct MoveEffect: Equatable {
+nonisolated struct MoveEffect: Equatable, Sendable {
   let id: Int
   let move: Move
   let mover: Piece
   let victimSquare: Square?
   let victim: Piece?
-  let rook: (from: Square, to: Square)?
-
-  static func == (a: MoveEffect, b: MoveEffect) -> Bool { a.id == b.id }
+  let rook: RookHop?
 }
 
-struct PendingPromotion: Equatable {
+nonisolated struct PendingPromotion: Equatable, Sendable {
   let from: Square
   let to: Square
+  let side: Side
+}
+
+nonisolated struct BannerAlert: Identifiable, Equatable, Sendable {
+  let id: Int
+  let text: String
   let side: Side
 }
 
@@ -25,14 +29,18 @@ final class GameModel {
   private(set) var effect: MoveEffect?
   private(set) var pendingPromotion: PendingPromotion?
   var flipped = false
-  var saga = Saga.olympus
-  private(set) var banner: (id: Int, text: String, side: Side)?
+  var saga: Saga
+  private(set) var banner: BannerAlert?
   private var effectCount = 0
   private var bannerTask: Task<Void, Never>?
 
+  init(saga: Saga = .olympus) {
+    self.saga = saga
+  }
+
   private func proclaim(_ text: String, _ side: Side) {
     effectCount += 1
-    banner = (effectCount, text, side)
+    banner = BannerAlert(id: effectCount, text: text, side: side)
     bannerTask?.cancel()
     bannerTask = Task { [id = effectCount] in
       try? await Task.sleep(for: .seconds(3.2))
@@ -90,17 +98,11 @@ final class GameModel {
   private(set) var isReplaying = false
   private var replay: Task<Void, Never>?
 
-  static let operaGame = [
-    "e4", "e5", "Nf3", "d6", "d4", "Bg4", "dxe5", "Bxf3", "Qxf3", "dxe5", "Bc4", "Nf6", "Qb3", "Qe7",
-    "Nc3", "c6", "Bg5", "b5", "Nxb5", "cxb5", "Bxb5+", "Nbd7", "O-O-O", "Rd8", "Rxd7", "Rxd7", "Rd1",
-    "Qe6", "Bxd7+", "Nxd7", "Qb8+", "Nxb8", "Rd8#",
-  ]
-
   func replayOperaGame() {
     reset()
     isReplaying = true
     replay = Task {
-      for san in Self.operaGame {
+      for san in ChoreographedScene.operaGameMoves {
         try? await Task.sleep(for: .seconds(2.1))
         guard !Task.isCancelled, let m = try? position.parseSan(san) else { break }
         play(m)
@@ -155,8 +157,7 @@ final class GameModel {
     let before = position
     guard let mover = before[m.from], (try? game.play(m)) != nil else { return }
     effectCount += 1
-    let rook: (Square, Square)? =
-      before.isCastle(m) ? (m.to > m.from ? (m.from + 3, m.from + 1) : (m.from - 4, m.from - 1)) : nil
+    let rook = before.castlingRookHop(m)
     let victimSquare = before.capturedSquare(m)
     let victim = victimSquare.flatMap { before[$0] }
     effect = MoveEffect(
@@ -167,7 +168,9 @@ final class GameModel {
       let loser = saga.army(position.turn)
       proclaim("\(loser.hero(.king)) falls. The \(army.name) rule.", mover.side)
     } else if let victim {
-      proclaim("\(army.hero(mover.role)) \(mover.role.deed) \(saga.army(victim.side).hero(victim.role))", mover.side)
+      proclaim(
+        "\(army.hero(mover.role)) \(mover.role.deed) \(saga.army(victim.side).hero(victim.role))",
+        mover.side)
     } else if position.isCheck {
       proclaim("\(saga.army(position.turn).hero(.king)) is in peril", mover.side)
     } else if m.promotion != nil {

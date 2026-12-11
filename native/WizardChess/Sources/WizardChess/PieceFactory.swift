@@ -16,7 +16,11 @@ struct PieceLook {
   let accent: any RealityKit.Material
 }
 
-enum StoneKind {
+nonisolated struct BoardPieceComponent: Component, Sendable {
+  let piece: Piece
+}
+
+nonisolated enum StoneKind: Sendable {
   case marble, slate
 }
 
@@ -115,11 +119,16 @@ enum Stone {
 }
 
 final class PieceFactory {
+  private static var registeredComponent = false
   let looks: [Side: PieceLook]
   private var meshes: [Role: (body: MeshResource, accent: MeshResource)] = [:]
   let rubbleMeshes: [MeshResource]
 
   init(saga: Saga) {
+    if !Self.registeredComponent {
+      BoardPieceComponent.registerComponent()
+      Self.registeredComponent = true
+    }
     func look(_ army: Army) -> PieceLook {
       let accent: any RealityKit.Material
       if army.accentIsMetal {
@@ -149,9 +158,11 @@ final class PieceFactory {
     }
   }
 
-  func makeEntity(_ piece: Piece) -> Entity {
+  func makeEntity(_ piece: Piece, isBoardPiece: Bool = true) -> Entity {
     let root = Entity()
-    root.name = "\(piece.side)-\(piece.role)"
+    if isBoardPiece {
+      root.components.set(BoardPieceComponent(piece: piece))
+    }
     let look = looks[piece.side]!
     let (body, accent) = mesh(piece.role)
     let holder = Entity()

@@ -24,7 +24,8 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - run: dart format --output=none --set-exit-if-changed lib test integration_test
+      - run: dart format --output=none --set-exit-if-changed lib test integration_test tool
+      - run: dart run tool/check_repo_structure.dart
       - run: flutter analyze
       - run: flutter test
       - run: flutter test --platform chrome
@@ -75,10 +76,23 @@ jobs:
           path: build/web
 
   macos:
-    name: macOS build + integration test
+    name: macOS build + Swift & Flutter tests
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Build WizardChess & run ChessCoreTests
+        run: |
+          if ! swift --version | grep -qE 'Swift version 6\.[2-9]'; then
+            for xc in $(ls -d /Applications/Xcode_26*.app /Applications/Xcode*.app 2>/dev/null | sort -V -r); do
+              if "$xc/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" --version 2>/dev/null | grep -qE 'Swift version 6\.[2-9]'; then
+                sudo xcode-select -s "$xc/Contents/Developer"
+                break
+              fi
+            done
+          fi
+          swift --version
+          swift build --package-path native/WizardChess
+          swift test --package-path native/WizardChess
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}

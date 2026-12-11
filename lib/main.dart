@@ -1,14 +1,24 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'games/chess/chess_screen.dart';
 
-void main() {
+bool _licensesRegistered = false;
+
+void ensureLicensesRegistered() {
+  if (_licensesRegistered) return;
+  _licensesRegistered = true;
   LicenseRegistry.addLicense(() async* {
     yield const LicenseEntryWithLineBreaks([
       'cburnett chess pieces',
     ], 'Chess piece images by Colin M.L. Burnett, licensed GPLv2 or later.');
   });
+}
+
+void main() {
+  ensureLicensesRegistered();
   runApp(const ChessGoApp());
 }
 
@@ -29,27 +39,34 @@ class ChessGoApp extends StatelessWidget {
   }
 }
 
-class _GameEntry {
-  const _GameEntry(this.name, this.subtitle, [this.builder]);
-  final String name;
+enum GameCatalog {
+  chess(
+    title: 'Chess',
+    subtitle: 'Two players, legal-move hints',
+    screenBuilder: _buildChessScreen,
+  ),
+  go(title: 'Go'),
+  xiangqi(title: 'Xiangqi'),
+  shogi(title: 'Shogi'),
+  gomoku(title: 'Gomoku / Renju');
+
+  const GameCatalog({
+    required this.title,
+    this.subtitle = 'Coming soon',
+    this.screenBuilder,
+  });
+
+  final String title;
   final String subtitle;
-  final WidgetBuilder? builder;
+  final WidgetBuilder? screenBuilder;
+
+  bool get isAvailable => screenBuilder != null;
+
+  static Widget _buildChessScreen(BuildContext _) => const ChessScreen();
 }
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
-
-  static final _games = [
-    _GameEntry(
-      'Chess',
-      'Two players, legal-move hints',
-      (_) => const ChessScreen(),
-    ),
-    const _GameEntry('Go', 'Coming soon'),
-    const _GameEntry('Xiangqi', 'Coming soon'),
-    const _GameEntry('Shogi', 'Coming soon'),
-    const _GameEntry('Gomoku / Renju', 'Coming soon'),
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -70,18 +87,21 @@ class HomeScreen extends StatelessWidget {
       ),
       body: ListView(
         children: [
-          for (final g in _games)
+          for (final game in GameCatalog.values)
             ListTile(
-              title: Text(g.name),
-              subtitle: Text(g.subtitle),
-              enabled: g.builder != null,
+              title: Text(game.title),
+              subtitle: Text(game.subtitle),
+              enabled: game.isAvailable,
               trailing: const Icon(Icons.chevron_right),
-              onTap: g.builder == null
-                  ? null
-                  : () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: g.builder!),
-                    ),
+              onTap: switch (game.screenBuilder) {
+                final builder? => () => unawaited(
+                  Navigator.push<void>(
+                    context,
+                    MaterialPageRoute<void>(builder: builder),
+                  ),
+                ),
+                null => null,
+              },
             ),
         ],
       ),

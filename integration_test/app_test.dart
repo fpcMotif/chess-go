@@ -1,5 +1,6 @@
+import 'package:chess_go/games/chess/chess.dart';
+import 'package:chess_go/games/chess/chess_screen.dart';
 import 'package:chess_go/main.dart' as app;
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -12,27 +13,29 @@ void main() {
     await t.tap(find.text('Chess'));
     await t.pumpAndSettle();
 
-    final board = find.byKey(const ValueKey('chess-board'));
-    Offset at(int file, int rank) {
+    final board = find.byKey(ChessKeys.board);
+    Offset at(String sq) {
       final r = t.getRect(board);
       final cell = r.width / 8;
-      return r.topLeft + Offset((file + 0.5) * cell, (7 - rank + 0.5) * cell);
+      final s = parseSquare(sq);
+      return r.topLeft +
+          Offset((fileOf(s) + 0.5) * cell, (7 - rankOf(s) + 0.5) * cell);
     }
 
-    await t.tapAt(at(4, 1)); // e2
+    await t.tapAt(at('e2'));
     await t.pumpAndSettle();
-    await t.tapAt(at(4, 3)); // e4
+    await t.tapAt(at('e4'));
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('piece-e4')), findsOneWidget);
+    expect(find.byKey(ChessKeys.pieceAt('e4')), findsOneWidget);
 
-    final g = await t.startGesture(at(6, 7)); // g8
-    await g.moveTo(at(6, 7) + const Offset(0, 20));
+    final g = await t.startGesture(at('g8'));
+    await g.moveTo(at('g8') + const Offset(0, 20));
     await t.pump();
-    await g.moveTo(at(5, 5)); // f6
+    await g.moveTo(at('f6'));
     await t.pump();
     await g.up();
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('piece-f6')), findsOneWidget);
+    expect(find.byKey(ChessKeys.pieceAt('f6')), findsOneWidget);
     expect(find.text('White to move'), findsOneWidget);
   });
 }
