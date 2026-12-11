@@ -1,13 +1,33 @@
-import { Descriptor, Schema } from "@typeonce/ritmo"
-import type { AppliedMove, Color, PieceSymbol, Promotion, Square } from "./rules.ts"
+import { Decode, Descriptor, Schema } from "@typeonce/ritmo"
+import { COLORS, PIECE_SYMBOLS, PROMOTIONS, SQUARES, type Promotion, type Square } from "./rules.ts"
 
-export const Piece = Descriptor.Component<{ readonly color: Color; readonly kind: PieceSymbol }>()("Chess/Piece")
-export const At = Descriptor.Component<Square>()("Chess/At")
+const ColorCodec = Decode.literal(...COLORS)
+const PieceSymbolCodec = Decode.literal(...PIECE_SYMBOLS)
+const PromotionCodec = Decode.literal(...PROMOTIONS)
+const SquareCodec = Decode.literal(...SQUARES)
 
-export const Record = Descriptor.Resource<{
-  readonly history: ReadonlyArray<string>
-  readonly lastMove: AppliedMove | null
-}>()("Chess/Record")
+const AppliedMoveCodec = Decode.struct({
+  san: Decode.string,
+  from: SquareCodec,
+  to: SquareCodec,
+  color: ColorCodec,
+  capturedAt: Decode.nullable(SquareCodec),
+  rook: Decode.nullable(Decode.struct({ from: SquareCodec, to: SquareCodec })),
+  promotion: Decode.nullable(PromotionCodec)
+})
+
+export const Piece = Descriptor.ConstructedComponent(
+  Decode.struct({ color: ColorCodec, kind: PieceSymbolCodec })
+)("Chess/Piece")
+
+export const At = Descriptor.ConstructedComponent(SquareCodec)("Chess/At")
+
+export const Record = Descriptor.ConstructedResource(
+  Decode.struct({
+    history: Decode.array(Decode.string),
+    lastMove: Decode.nullable(AppliedMoveCodec)
+  })
+)("Chess/Record")
 
 export const MoveIntent = Descriptor.Event<{
   readonly from: Square

@@ -139,10 +139,51 @@ void main() {
     expect(g.outcome, isNull);
   });
 
+  test('fifty-move draw at 100 halfmoves', () {
+    final g = ChessGame(Position.fromFen('8/8/4k3/8/8/2KR4/8/8 w - - 100 60'));
+    expect(g.outcome, Outcome.fiftyMoves);
+  });
+
   test('illegal move throws', () {
     expect(
       () => Position.initial().play(Move.fromUci('e2e5')),
       throwsArgumentError,
     );
   });
+
+  test(
+    'Role.fromLetter and Position.fromFen reject malformed or illegal FENs',
+    () {
+      expect(() => Role.fromLetter('z'), throwsFormatException);
+      expect(() => Role.fromLetter(''), throwsFormatException);
+      expect(
+        Position.fromFen('6k1/4P3/6K1/8/8/8/8/8 w - -').fen,
+        '6k1/4P3/6K1/8/8/8/8/8 w - - 0 1',
+      );
+      for (final badFen in [
+        '',
+        '4k3/8/8/8/8/8/8/4K3 w -',
+        '4k3/8/8/8/8/8/8/4K3 w - - 0 1 extra',
+        '44/8/4k3/8/8/8/8/4K3 w - - 0 1',
+        '4k3/8/8/3x4/8/8/8/4K3 w - - 0 1',
+        '4k3/8/8/8/8/8/8/8 w - - 0 1',
+        '4k3/8/8/8/8/8/4K3/4K3 w - - 0 1',
+        '3Pk3/8/8/8/8/8/8/4K3 w - - 0 1',
+        '4k3/8/8/8/8/8/8/3pK3 w - - 0 1',
+        '4k3/8/8/8/8/8/8/4K3 x - - 0 1',
+        'r3k2r/8/8/8/8/8/8/R3K2R w KK - 0 1',
+        '4k3/8/8/8/8/8/8/4K3 w K - 0 1',
+        '4k3/8/8/8/4P3/8/8/4K3 w - e3 0 1',
+        '4k3/8/8/8/8/8/8/4K3 w - - -1 1',
+        '4k3/8/8/8/8/8/8/4K3 w - - 0 0',
+        '4k3/4Q3/8/8/8/8/8/4K3 w - - 0 1',
+      ]) {
+        expect(
+          () => Position.fromFen(badFen),
+          throwsFormatException,
+          reason: 'Expected FormatException for "$badFen"',
+        );
+      }
+    },
+  );
 }

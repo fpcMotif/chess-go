@@ -4,6 +4,28 @@ export type { Color, PieceSymbol, Square }
 
 export type Promotion = Exclude<PieceSymbol, "p" | "k">
 
+type File = "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h"
+type Rank = "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8"
+
+export const COLORS = ["w", "b"] as const satisfies readonly [Color, Color]
+export const PIECE_SYMBOLS = ["p", "n", "b", "r", "q", "k"] as const satisfies readonly [PieceSymbol, ...Array<PieceSymbol>]
+export const PROMOTIONS = ["q", "r", "b", "n"] as const satisfies readonly [Promotion, ...Array<Promotion>]
+export const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const satisfies readonly [File, ...Array<File>]
+export const RANKS = ["1", "2", "3", "4", "5", "6", "7", "8"] as const satisfies readonly [Rank, ...Array<Rank>]
+
+const allSquares = (): readonly [Square, ...Array<Square>] => {
+  const rest: Array<Square> = []
+  for (const file of FILES) {
+    for (const rank of RANKS) {
+      if (file === "a" && rank === "1") continue
+      rest.push(`${file}${rank}`)
+    }
+  }
+  return ["a1", ...rest]
+}
+
+export const SQUARES = allSquares()
+
 export type Outcome =
   | { readonly kind: "playing"; readonly check: boolean }
   | { readonly kind: "checkmate"; readonly winner: Color }
@@ -27,11 +49,12 @@ export interface AppliedMove {
   readonly promotion: Promotion | null
 }
 
-const fileOf = (square: Square): string => square.charAt(0)
-const rankOf = (square: Square): string => square.charAt(1)
-const squareAt = (file: string, rank: string): Square => `${file}${rank}` as Square
+const fileOf = (square: Square): File => FILES.find((file) => square.startsWith(file)) ?? "a"
+
 const promotionOf = (move: { readonly promotion?: PieceSymbol | undefined }): Promotion | null =>
-  move.promotion === undefined ? null : (move.promotion as Promotion)
+  move.promotion === "q" || move.promotion === "r" || move.promotion === "b" || move.promotion === "n"
+    ? move.promotion
+    : null
 
 export const replayHistory = (history: ReadonlyArray<string>): Chess => {
   const game = new Chess()
@@ -45,25 +68,30 @@ export const tryMove = (
 ): AppliedMove | null => {
   let move: Move
   try {
-    move = game.move({ from: intent.from, to: intent.to, promotion: intent.promotion ?? undefined })
+    move = game.move(
+      intent.promotion === null
+        ? { from: intent.from, to: intent.to }
+        : { from: intent.from, to: intent.to, promotion: intent.promotion }
+    )
   } catch {
     return null
   }
-  const rank = rankOf(move.from)
+  const backRank = move.color === "w" ? "1" : "8"
+  const enPassantRank = move.color === "w" ? "5" : "4"
   return {
     san: move.san,
     from: move.from,
     to: move.to,
     color: move.color,
     capturedAt: move.isEnPassant()
-      ? squareAt(fileOf(move.to), rank)
+      ? `${fileOf(move.to)}${enPassantRank}`
       : move.isCapture()
         ? move.to
         : null,
     rook: move.isKingsideCastle()
-      ? { from: squareAt("h", rank), to: squareAt("f", rank) }
+      ? { from: `h${backRank}`, to: `f${backRank}` }
       : move.isQueensideCastle()
-        ? { from: squareAt("a", rank), to: squareAt("d", rank) }
+        ? { from: `a${backRank}`, to: `d${backRank}` }
         : null,
     promotion: promotionOf(move)
   }

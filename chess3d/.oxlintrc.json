@@ -1,9 +1,64 @@
 {
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "import"],
   "jsPlugins": ["@typeonce/oxlint-plugin-ritmo"],
   "rules": {
     "ritmo/handle-tick-result": "error",
     "ritmo/prefix-descriptor-and-system-names": "error",
-    "ritmo/use-cell-value": "error"
+    "ritmo/use-cell-value": "error",
+    "eqeqeq": ["error", "always"],
+    "no-eval": "error",
+    "no-implied-eval": "error",
+    "no-new-func": "error",
+    "no-unused-vars": "error",
+    "no-var": "error",
+    "prefer-const": "error",
+    "import/no-commonjs": "error",
+    "import/no-cycle": "error",
+    "import/no-duplicates": "error",
+    "import/no-mutable-exports": "error",
+    "import/no-self-import": "error",
+    "typescript/ban-ts-comment": [
+      "error",
+      {
+        "ts-check": false,
+        "ts-expect-error": true,
+        "ts-ignore": true,
+        "ts-nocheck": true
+      }
+    ],
+    "typescript/consistent-type-imports": ["error", { "prefer": "type-imports" }],
+    "typescript/no-explicit-any": "error",
+    "typescript/no-import-type-side-effects": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/no-require-imports": "error",
+    "typescript/no-var-requires": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": ["express", "express/*", "vite", "vite/*", "@vitejs/*", "webpack", "webpack/*", "esbuild", "esbuild/*"],
+            "message": "Use Bun.serve() with HTML imports and bun build instead of Express, Vite, Webpack, or esbuild."
+          },
+          {
+            "group": ["dotenv", "dotenv/*"],
+            "message": "Bun automatically loads .env; do not use dotenv."
+          },
+          {
+            "group": ["better-sqlite3", "ioredis", "pg", "pg/*", "postgres", "ws", "execa", "child_process", "node:child_process"],
+            "message": "Use Bun built-ins (bun:sqlite, Bun.redis, Bun.sql, WebSocket, Bun.$) instead of Node packages."
+          },
+          {
+            "group": ["fs", "fs/*", "node:fs", "node:fs/*"],
+            "message": "Use Bun.file and Bun.write instead of node:fs."
+          },
+          {
+            "group": ["jest", "@jest/*", "vitest", "vitest/*"],
+            "message": "Use bun:test instead of Jest or Vitest."
+          }
+        ]
+      }
+    ]
   },
   "overrides": [
     {
@@ -12,9 +67,72 @@
         "ritmo/use-clock-for-time": "error",
         "ritmo/use-random-for-randomness": "error",
         "ritmo/use-ops-for-math": "error",
-        "ritmo/keep-simulation-headless": "error",
+        "ritmo/keep-simulation-headless": ["error", { "packages": ["gsap", "stockfish"] }],
         "ritmo/no-infinity-in-simulation-data": "error",
-        "no-restricted-imports": ["error", { "patterns": [{ "group": ["three", "gsap", "../host/*", "./host/*"], "message": "Simulation code stays headless: drawing belongs in src/host." }] }]
+        "typescript/consistent-type-assertions": ["error", { "assertionStyle": "never" }],
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["three", "three/*", "gsap", "gsap/*", "stockfish", "stockfish/*", "../host/*", "./host/*", "../main*", "./main*", "../server*", "./server*"],
+                "message": "Simulation code stays headless: drawing, UI, and engine workers belong in src/host."
+              },
+              {
+                "group": ["express", "express/*", "vite", "vite/*", "@vitejs/*", "webpack", "webpack/*", "esbuild", "esbuild/*", "dotenv", "dotenv/*", "better-sqlite3", "ioredis", "pg", "pg/*", "postgres", "ws", "execa", "child_process", "node:child_process", "fs", "fs/*", "node:fs", "node:fs/*", "jest", "@jest/*", "vitest", "vitest/*"],
+                "message": "Use Bun built-ins instead of Node/external packages."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/host/**", "src/main.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["../sim/*", "./sim/*", "../sim/**", "./sim/**"],
+                "message": "Host code must access the simulation exclusively through src/simulation.ts public intents, inspectors, and view types."
+              },
+              {
+                "group": ["@typeonce/ritmo", "@typeonce/ritmo/*", "@typeonce/ritmo-devtools", "@typeonce/ritmo-devtools/*"],
+                "message": "Host code reads plain BoardView via runtime.inspect(Board) and sends MoveIntent; ECS descriptors, queries, and systems belong in src/sim."
+              },
+              {
+                "group": ["chess.js", "chess.js/*"],
+                "message": "Chess rule validation belongs in src/sim/rules.ts systems, never in host or UI code."
+              },
+              {
+                "group": ["express", "express/*", "vite", "vite/*", "@vitejs/*", "webpack", "webpack/*", "esbuild", "esbuild/*", "dotenv", "dotenv/*", "better-sqlite3", "ioredis", "pg", "pg/*", "postgres", "ws", "execa", "child_process", "node:child_process", "fs", "fs/*", "node:fs", "node:fs/*", "jest", "@jest/*", "vitest", "vitest/*"],
+                "message": "Use Bun built-ins instead of Node/external packages."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["server.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["three", "three/*", "gsap", "gsap/*", "stockfish", "stockfish/*", "./src/*", "./src/**"],
+                "message": "server.ts only serves index.html via Bun.serve(); client and simulation modules are bundled from index.html."
+              },
+              {
+                "group": ["express", "express/*", "vite", "vite/*", "@vitejs/*", "webpack", "webpack/*", "esbuild", "esbuild/*", "dotenv", "dotenv/*", "better-sqlite3", "ioredis", "pg", "pg/*", "postgres", "ws", "execa", "child_process", "node:child_process", "fs", "fs/*", "node:fs", "node:fs/*", "jest", "@jest/*", "vitest", "vitest/*"],
+                "message": "Use Bun built-ins instead of Node/external packages."
+              }
+            ]
+          }
+        ]
       }
     }
   ]

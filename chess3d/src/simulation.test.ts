@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { HostClock } from "@typeonce/ritmo"
 import { Determinism } from "@typeonce/ritmo-devtools"
-import { Board, MoveIntent, makeSimulation, setup, update } from "./simulation.ts"
-import type { Promotion, Square } from "./sim/rules.ts"
+import { Board, MoveIntent, makeSimulation, setup, update, type Promotion, type Square } from "./simulation.ts"
 
 const play = (moves: ReadonlyArray<readonly [Square, Square] | readonly [Square, Square, Promotion]>) => {
   const runtime = makeSimulation()
@@ -35,6 +34,26 @@ describe("chess simulation", () => {
     expect(view.pieces).toHaveLength(31)
     expect(pieceAt(view, "d5")).toMatchObject({ color: "w", kind: "p" })
     expect(view.history).toEqual(["e4", "d5", "exd5"])
+  })
+
+  test("multiple MoveIntents in one tick apply captures without mutating pending-despawn entities", () => {
+    const runtime = makeSimulation()
+    for (const [from, to] of [
+      ["e2", "e4"],
+      ["d7", "d5"],
+      ["e4", "d5"],
+      ["d8", "d5"],
+      ["b1", "c3"]
+    ] as const) {
+      runtime.send(MoveIntent, { from, to, promotion: null })
+    }
+    const ticked = runtime.tick(update)
+    expect(ticked.ok).toBe(true)
+    const view = runtime.inspect(Board)
+    expect(view.history).toEqual(["e4", "d5", "exd5", "Qxd5", "Nc3"])
+    expect(view.pieces).toHaveLength(30)
+    expect(pieceAt(view, "d5")).toMatchObject({ color: "b", kind: "q" })
+    expect(pieceAt(view, "c3")).toMatchObject({ color: "w", kind: "n" })
   })
 
   test("en passant removes the pawn behind the landing square", () => {

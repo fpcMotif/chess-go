@@ -4,8 +4,7 @@ import type { Scene } from "./scene.ts"
 import { squarePosition } from "./scene.ts"
 import { makeEffects } from "./effects.ts"
 import { disposeCharacter, igniteCharacter } from "./characters.ts"
-import type { BoardView, PieceView } from "../sim/view.ts"
-import type { Square } from "../sim/rules.ts"
+import type { BoardView, PieceView, Square } from "../simulation.ts"
 
 const GOLD = 0xffd166
 const VIOLET = 0xb48cff

@@ -1,13 +1,16 @@
 {
-  "name": "web",
-  "module": "index.ts",
+  "name": "chess3d",
+  "module": "server.ts",
   "type": "module",
   "private": true,
+  "engines": {
+    "bun": ">=1.2.14"
+  },
   "scripts": {
     "dev": "bun --hot server.ts",
     "build": "bun build index.html --outdir dist --minify --sourcemap=none",
     "deploy": "bun run build && wrangler deploy",
-    "check": "bun check && oxlint src && ritmo-devtools lint src/simulation.ts && bun test"
+    "check": "tsc --noEmit && oxlint --deny-warnings src server.ts && ritmo-devtools lint src/simulation.ts && bun test"
   },
   "devDependencies": {
     "@typeonce/oxlint-plugin-ritmo": "^0.10.0",

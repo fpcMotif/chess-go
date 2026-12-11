@@ -1,21 +1,51 @@
 import gsap from "gsap"
-import { Board, MoveIntent, makeSimulation, update } from "../simulation.ts"
-import type { Color, Promotion, Square } from "../sim/rules.ts"
-import type { BoardView } from "../sim/view.ts"
-import { loadCharacters, type PieceSet } from "./characters.ts"
-import { LEVELS, makeEngine, type Engine, type Level } from "./engine.ts"
+import {
+  Board,
+  MoveIntent,
+  PROMOTIONS,
+  makeSimulation,
+  update,
+  type BoardView,
+  type Color,
+  type PieceSymbol,
+  type Promotion,
+  type Square
+} from "../simulation.ts"
+import { isPieceSet, loadCharacters, type PieceSet } from "./characters.ts"
+import { LEVELS, isLevel, isOpponentMode, makeEngine, type Engine, type Level } from "./engine.ts"
 import { makePieceLayer } from "./pieces.ts"
 import { makeScene } from "./scene.ts"
 import { stockfishTransport } from "./stockfish.ts"
 
-const PROMOTIONS: ReadonlyArray<{ readonly piece: Promotion; readonly label: string }> = [
-  { piece: "q", label: "Queen" },
-  { piece: "r", label: "Rook" },
-  { piece: "b", label: "Bishop" },
-  { piece: "n", label: "Knight" }
-]
+export const PROMOTION_LABELS = {
+  q: "Queen",
+  r: "Rook",
+  b: "Bishop",
+  n: "Knight"
+} as const satisfies Record<Promotion, string>
 
-const NAMES = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" } as const
+export const NAMES = {
+  p: "pawn",
+  n: "knight",
+  b: "bishop",
+  r: "rook",
+  q: "queen",
+  k: "king"
+} as const satisfies Record<PieceSymbol, string>
+
+export const REQUIRED_DOM_ELEMENTS = {
+  board: "canvas",
+  status: "div",
+  moves: "ol",
+  promotion: "div",
+  reset: "button",
+  opponent: "div",
+  side: "div",
+  "side-choice": "fieldset",
+  "panel-style": "div"
+} as const
+
+const isColor = (value: string | undefined): value is Color => value === "w" || value === "b"
 
 const describe = (view: BoardView): string => {
   const side = view.turn === "w" ? "White" : "Black"
@@ -40,8 +70,6 @@ const STATUS_RISE = 14
 const PANEL_STYLE_KEY = "chess3d.panel-style"
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
-
-const isLevel = (value: string): value is Level => value in LEVELS
 
 const pressOnly = (group: HTMLElement, value: string): void => {
   for (const button of group.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset["value"] === value))
@@ -70,7 +98,8 @@ export const start = async (): Promise<void> => {
   }
   let style: PieceSet = "classic"
   try {
-    style = localStorage.getItem(PANEL_STYLE_KEY) === "astral" ? "astral" : "classic"
+    const savedStyle = localStorage.getItem(PANEL_STYLE_KEY)
+    style = isPieceSet(savedStyle) ? savedStyle : "classic"
   } catch {}
   applyStyle(style)
 
@@ -82,7 +111,7 @@ export const start = async (): Promise<void> => {
   scene.setStyle(style)
   styleChoice.addEventListener("click", (event) => {
     const value = event.target instanceof HTMLButtonElement ? event.target.dataset["value"] : undefined
-    if ((value !== "classic" && value !== "astral") || value === scene.pieceSet) return
+    if (!isPieceSet(value) || value === scene.pieceSet) return
     applyStyle(value)
     scene.setStyle(value)
     pieces.restyle()
@@ -184,12 +213,12 @@ export const start = async (): Promise<void> => {
 
   const choosePromotion = (from: Square, to: Square): void => {
     promotion.replaceChildren(
-      ...PROMOTIONS.map((option) => {
+      ...PROMOTIONS.map((piece) => {
         const button = document.createElement("button")
-        button.textContent = option.label
+        button.textContent = PROMOTION_LABELS[piece]
         button.addEventListener("click", () => {
           promotion.hidden = true
-          send(from, to, option.piece)
+          send(from, to, piece)
         })
         return button
       })
@@ -243,7 +272,7 @@ export const start = async (): Promise<void> => {
 
   opponentChoice.addEventListener("click", (event) => {
     const value = event.target instanceof Element ? event.target.closest("button")?.dataset["value"] : undefined
-    if (value === undefined) return
+    if (!isOpponentMode(value)) return
     opponent = isLevel(value) ? value : null
     const leavingDemo = demo && value !== "demo"
     demo = value === "demo"
@@ -262,7 +291,7 @@ export const start = async (): Promise<void> => {
 
   sideChoice.addEventListener("click", (event) => {
     const value = event.target instanceof HTMLButtonElement ? event.target.dataset["value"] : undefined
-    if (value !== "w" && value !== "b") return
+    if (!isColor(value)) return
     human = value
     pressOnly(sideChoice, value)
     seat(value)

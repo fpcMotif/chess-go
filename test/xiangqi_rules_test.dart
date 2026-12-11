@@ -71,6 +71,31 @@ void main() {
       expect(g.winner, XSide.black);
     });
 
+    test(
+      'elephant eye is blocked and non-checking threefold repetition draws',
+      () {
+        final blocked = XPosition.fromFen('4k4/9/9/9/9/9/9/9/3P5/2B1K4 w');
+        expect(
+          blocked.legalMoves.any((m) => m.from == sq('c0') && m.to == sq('e2')),
+          isFalse,
+        );
+        final open = XPosition.fromFen('4k4/9/9/9/9/9/9/9/9/2B1K4 w');
+        expect(
+          open.legalMoves.any((m) => m.from == sq('c0') && m.to == sq('e2')),
+          isTrue,
+        );
+
+        final g = XiangqiGame(XPosition.fromFen('3k5/9/9/9/9/9/9/9/9/R3K4 w'));
+        for (var i = 0; i < 2; i++) {
+          for (final m in ['a0b0', 'd9e9', 'b0a0', 'e9d9']) {
+            g.play(XMove(sq(m.substring(0, 2)), sq(m.substring(2))));
+          }
+        }
+        expect(g.outcome, XOutcome.repetition);
+        expect(g.winner, isNull);
+      },
+    );
+
     test('undo', () {
       final g = XiangqiGame();
       g.play(XMove(sq('b2'), sq('e2')));
