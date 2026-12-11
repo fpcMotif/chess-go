@@ -1,5 +1,5 @@
 import * as THREE from "three"
-import type { Color, PieceSymbol } from "../sim/rules.ts"
+import type { Color, PieceSymbol } from "../simulation.ts"
 import bb from "../assets/pieces/bb.jpg"
 import bk from "../assets/pieces/bk.jpg"
 import bn from "../assets/pieces/bn.jpg"
@@ -49,19 +49,22 @@ import astralWpBack from "../assets/astral/wp-back.jpg"
 import astralWqBack from "../assets/astral/wq-back.jpg"
 import astralWrBack from "../assets/astral/wr-back.jpg"
 
-export type PieceSet = "classic" | "astral"
+export const PIECE_SETS = ["classic", "astral"] as const
+export type PieceSet = (typeof PIECE_SETS)[number]
+export const isPieceSet = (value: string | null | undefined): value is PieceSet =>
+  value === "classic" || value === "astral"
 
 export interface Palette {
   readonly robe: number
   readonly glow: number
 }
 
-export const PALETTES: Record<Color, Palette> = {
+export const PALETTES = {
   w: { robe: 0xfef3c7, glow: 0xffc174 },
   b: { robe: 0x2c3140, glow: 0x4edea3 }
-}
+} as const satisfies Record<Color, Palette>
 
-const SOURCES: Record<PieceSet, Record<Color, Record<PieceSymbol, string>>> = {
+export const SOURCES = {
   classic: {
     w: { p: wp, r: wr, n: wn, b: wb, q: wq, k: wk },
     b: { p: bp, r: br, n: bn, b: bb, q: bq, k: bk }
@@ -70,9 +73,9 @@ const SOURCES: Record<PieceSet, Record<Color, Record<PieceSymbol, string>>> = {
     w: { p: astralWp, r: astralWr, n: astralWn, b: astralWb, q: astralWq, k: astralWk },
     b: { p: astralBp, r: astralBr, n: astralBn, b: astralBb, q: astralBq, k: astralBk }
   }
-}
+} as const satisfies Record<PieceSet, Record<Color, Record<PieceSymbol, string>>>
 
-const BACKS: Record<PieceSet, Record<Color, Record<PieceSymbol, string>>> = {
+export const BACKS = {
   classic: {
     w: { p: wpBack, r: wrBack, n: wnBack, b: wbBack, q: wqBack, k: wkBack },
     b: { p: bpBack, r: brBack, n: bnBack, b: bbBack, q: bqBack, k: bkBack }
@@ -81,9 +84,9 @@ const BACKS: Record<PieceSet, Record<Color, Record<PieceSymbol, string>>> = {
     w: { p: astralWpBack, r: astralWrBack, n: astralWnBack, b: astralWbBack, q: astralWqBack, k: astralWkBack },
     b: { p: astralBpBack, r: astralBrBack, n: astralBnBack, b: astralBbBack, q: astralBqBack, k: astralBkBack }
   }
-}
+} as const satisfies Record<PieceSet, Record<Color, Record<PieceSymbol, string>>>
 
-const HEIGHTS: Record<PieceSymbol, number> = { p: 1.15, r: 1.2, n: 1.3, b: 1.35, q: 1.45, k: 1.5 }
+const HEIGHTS = { p: 1.15, r: 1.2, n: 1.3, b: 1.35, q: 1.45, k: 1.5 } as const satisfies Record<PieceSymbol, number>
 
 const KEY_FULL = 110
 const KEY_EDGE = 60

@@ -92,6 +92,16 @@ void main() {
       expect(g.play(0), GoIllegal.gameOver);
     });
 
+    test('resign ends game and undo restores play', () {
+      final g = GoGame(size: 9)..resign();
+      expect(g.resigned, Stone.black);
+      expect(g.over, isTrue);
+      expect(g.play(0), GoIllegal.gameOver);
+      expect(g.undo(), isTrue);
+      expect(g.resigned, isNull);
+      expect(g.over, isFalse);
+    });
+
     test('star points', () {
       expect(GoGame(size: 19).starPoints.length, 9);
       expect(GoGame(size: 13).starPoints.length, 9);

@@ -21,8 +21,15 @@ enum Role {
   const Role(this.letter);
   final String letter;
 
-  static Role fromLetter(String c) =>
-      Role.values.firstWhere((r) => r.letter == c.toLowerCase());
+  static Role fromLetter(String c) {
+    if (c.length == 1) {
+      final lower = c.toLowerCase();
+      for (final r in Role.values) {
+        if (r.letter == lower) return r;
+      }
+    }
+    throw FormatException('bad piece role: $c');
+  }
 }
 
 class Piece {
@@ -104,6 +111,20 @@ const _bishopDirs = [
   [1, 1], [-1, 1], [-1, -1], [1, -1], //
 ];
 
+final _whitespacePattern = RegExp(r'\s+');
+final _digitsPattern = RegExp(r'^\d+$');
+
+int _parseFenCounter(String token, {required int min, required String fen}) {
+  if (!_digitsPattern.hasMatch(token)) {
+    throw FormatException('bad FEN counter "$token": $fen');
+  }
+  final value = int.tryParse(token);
+  if (value == null || value < min) {
+    throw FormatException('bad FEN counter "$token": $fen');
+  }
+  return value;
+}
+
 const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 /// Castling rights as a bitmask.
@@ -138,37 +159,133 @@ class Position {
   factory Position.initial() => Position.fromFen(startFen);
 
   factory Position.fromFen(String fen) {
-    final parts = fen.trim().split(RegExp(r'\s+'));
-    if (parts.length < 4) throw FormatException('bad FEN: $fen');
+    final trimmed = fen.trim();
+    if (trimmed.isEmpty) throw FormatException('bad FEN: $fen');
+    final parts = trimmed.split(_whitespacePattern);
+    if (parts.length < 4 || parts.length > 6) {
+      throw FormatException('bad FEN: $fen');
+    }
     final board = List<Piece?>.filled(64, null);
     final rows = parts[0].split('/');
     if (rows.length != 8) throw FormatException('bad FEN board: $fen');
+    var whiteKings = 0;
+    var blackKings = 0;
     for (var i = 0; i < 8; i++) {
       final rank = 7 - i;
       var file = 0;
-      for (final c in rows[i].split('')) {
-        final n = int.tryParse(c);
-        if (n != null) {
-          file += n;
+      var prevDigit = false;
+      for (var j = 0; j < rows[i].length; j++) {
+        final c = rows[i][j];
+        final code = c.codeUnitAt(0);
+        if (code >= 49 && code <= 56) {
+          if (prevDigit) throw FormatException('bad FEN row: ${rows[i]}');
+          prevDigit = true;
+          file += code - 48;
         } else {
+          prevDigit = false;
           if (file > 7) throw FormatException('bad FEN row: ${rows[i]}');
+          final role = Role.fromLetter(c);
           final side = c == c.toUpperCase() ? Side.white : Side.black;
-          board[squareAt(file, rank)] = Piece(side, Role.fromLetter(c));
+          if (role == Role.pawn && (rank == 0 || rank == 7)) {
+            throw FormatException('pawn on back rank in FEN: $fen');
+          }
+          if (role == Role.king) {
+            if (side == Side.white) {
+              whiteKings++;
+            } else {
+              blackKings++;
+            }
+          }
+          board[squareAt(file, rank)] = Piece(side, role);
           file++;
         }
       }
       if (file != 8) throw FormatException('bad FEN row: ${rows[i]}');
     }
-    final turn = parts[1] == 'b' ? Side.black : Side.white;
+    if (whiteKings != 1 || blackKings != 1) {
+      throw FormatException('bad FEN king count: $fen');
+    }
+
+    final Side turn;
+    if (parts[1] == 'w') {
+      turn = Side.white;
+    } else if (parts[1] == 'b') {
+      turn = Side.black;
+    } else {
+      throw FormatException('bad FEN active color: $fen');
+    }
+
     var castling = 0;
-    if (parts[2].contains('K')) castling |= Castling.whiteKing;
-    if (parts[2].contains('Q')) castling |= Castling.whiteQueen;
-    if (parts[2].contains('k')) castling |= Castling.blackKing;
-    if (parts[2].contains('q')) castling |= Castling.blackQueen;
-    final ep = parts[3] == '-' ? null : parseSquare(parts[3]);
-    final half = parts.length > 4 ? int.parse(parts[4]) : 0;
-    final full = parts.length > 5 ? int.parse(parts[5]) : 1;
-    return Position._(List.unmodifiable(board), turn, castling, ep, half, full);
+    final castlingToken = parts[2];
+    if (castlingToken.isEmpty) {
+      throw FormatException('bad FEN castling: $fen');
+    }
+    if (castlingToken != '-') {
+      for (var i = 0; i < castlingToken.length; i++) {
+        final flag = switch (castlingToken[i]) {
+          'K' => Castling.whiteKing,
+          'Q' => Castling.whiteQueen,
+          'k' => Castling.blackKing,
+          'q' => Castling.blackQueen,
+          _ => throw FormatException('bad FEN castling: $fen'),
+        };
+        if (castling & flag != 0) {
+          throw FormatException('duplicate FEN castling flag: $fen');
+        }
+        castling |= flag;
+      }
+      const wk = Piece(Side.white, Role.king);
+      const wr = Piece(Side.white, Role.rook);
+      const bk = Piece(Side.black, Role.king);
+      const br = Piece(Side.black, Role.rook);
+      if (castling & Castling.whiteKing != 0 &&
+          (board[4] != wk || board[7] != wr)) {
+        throw FormatException('inconsistent White kingside castling: $fen');
+      }
+      if (castling & Castling.whiteQueen != 0 &&
+          (board[4] != wk || board[0] != wr)) {
+        throw FormatException('inconsistent White queenside castling: $fen');
+      }
+      if (castling & Castling.blackKing != 0 &&
+          (board[60] != bk || board[63] != br)) {
+        throw FormatException('inconsistent Black kingside castling: $fen');
+      }
+      if (castling & Castling.blackQueen != 0 &&
+          (board[60] != bk || board[56] != br)) {
+        throw FormatException('inconsistent Black queenside castling: $fen');
+      }
+    }
+
+    final int? ep;
+    if (parts[3] == '-') {
+      ep = null;
+    } else {
+      ep = parseSquare(parts[3]);
+      final expectedEpRank = turn == Side.white ? 5 : 2;
+      if (rankOf(ep) != expectedEpRank) {
+        throw FormatException('bad FEN en-passant square: $fen');
+      }
+    }
+
+    final half = parts.length > 4
+        ? _parseFenCounter(parts[4], min: 0, fen: fen)
+        : 0;
+    final full = parts.length > 5
+        ? _parseFenCounter(parts[5], min: 1, fen: fen)
+        : 1;
+    final pos = Position._(
+      List.unmodifiable(board),
+      turn,
+      castling,
+      ep,
+      half,
+      full,
+    );
+    final inactiveKing = pos.kingSquare(turn.opposite)!;
+    if (pos.isAttacked(inactiveKing, turn)) {
+      throw FormatException('inactive king in check in FEN: $fen');
+    }
+    return pos;
   }
 
   String get fen {

@@ -1,6 +1,16 @@
-import type { Promotion, Square } from "../sim/rules.ts"
+import type { Promotion, Square } from "../simulation.ts"
 
-export type Level = "easy" | "tricky" | "hard"
+export const LEVEL_IDS = ["easy", "tricky", "hard"] as const
+export type Level = (typeof LEVEL_IDS)[number]
+
+export const OPPONENT_MODES = ["friend", ...LEVEL_IDS, "demo"] as const
+export type OpponentMode = (typeof OPPONENT_MODES)[number]
+
+export const isLevel = (value: string | undefined): value is Level =>
+  value === "easy" || value === "tricky" || value === "hard"
+
+export const isOpponentMode = (value: string | undefined): value is OpponentMode =>
+  value === "friend" || isLevel(value) || value === "demo"
 
 export interface Strength {
   readonly label: string
@@ -8,11 +18,11 @@ export interface Strength {
   readonly search: string
 }
 
-export const LEVELS: Record<Level, Strength> = {
+export const LEVELS = {
   easy: { label: "Easy", skill: 0, search: "go depth 1" },
   tricky: { label: "Tricky", skill: 8, search: "go movetime 400" },
   hard: { label: "Hard", skill: 20, search: "go movetime 1500" }
-}
+} as const satisfies Record<Level, Strength>
 
 export interface EngineMove {
   readonly from: Square

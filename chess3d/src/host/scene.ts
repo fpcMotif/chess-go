@@ -1,6 +1,6 @@
 import * as THREE from "three"
 import { OrbitControls } from "three/addons/controls/OrbitControls.js"
-import type { Color, PieceSymbol, Square } from "../sim/rules.ts"
+import type { Color, PieceSymbol, Square } from "../simulation.ts"
 import { buildCharacter, disposeCharacter, faceCamera, type PieceSet } from "./characters.ts"
 import { chartTexture, makeObservatory } from "./astral.ts"
 import { makeHall } from "./hall.ts"
@@ -31,10 +31,10 @@ const PALETTE = {
   last: 0xffb95f
 } as const
 
-const TILES: Record<PieceSet, { readonly light: number; readonly dark: number }> = {
+const TILES = {
   classic: { light: PALETTE.light, dark: PALETTE.dark },
   astral: { light: 0xb4bfdc, dark: 0x3a4677 }
-}
+} as const satisfies Record<PieceSet, { readonly light: number; readonly dark: number }>
 
 const CLASSIC_BACKGROUND = 0xd9ccb4
 const ASTRAL_BACKGROUND = 0x070818

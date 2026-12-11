@@ -84,6 +84,18 @@ void main() {
       expect(g.winner, SSide.sente);
     });
 
+    test('fourfold perpetual check loses for the checking side', () {
+      final g = ShogiGame(SPosition.fromSfen('4k4/9/9/9/9/9/9/9/5R2K b - 1'));
+      for (var i = 0; i < 3; i++) {
+        for (final m in ['4i5i', '5a4a', '5i4i', '4a5a']) {
+          expect(g.outcome, isNull);
+          g.play(SMove.fromUsi(m));
+        }
+      }
+      expect(g.outcome, SOutcome.perpetualCheck);
+      expect(g.winner, SSide.gote);
+    });
+
     test('fourfold repetition is a draw', () {
       final g = ShogiGame(SPosition.fromSfen('4k4/9/9/9/9/9/9/9/4K4 b - 1'));
       for (var i = 0; i < 3; i++) {

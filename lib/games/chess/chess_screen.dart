@@ -273,7 +273,7 @@ class _SidePanel extends StatelessWidget {
   }
 }
 
-/// Draws a piece from the cburnett SVG set (GPLv2+, see assets README).
+/// Draws a piece from the cburnett SVG set (GPLv2+).
 class ChessPieceView extends StatelessWidget {
   const ChessPieceView(this.piece, {super.key});
 

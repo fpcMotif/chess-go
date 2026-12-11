@@ -7,12 +7,20 @@ import 'games/gomoku/gomoku_screen.dart';
 import 'games/shogi/shogi_screen.dart';
 import 'games/xiangqi/xiangqi_screen.dart';
 
+bool _licensesRegistered = false;
+
 void main() {
-  LicenseRegistry.addLicense(() async* {
-    yield const LicenseEntryWithLineBreaks([
-      'cburnett chess pieces',
-    ], 'Chess piece images by Colin M.L. Burnett, licensed GPLv2 or later.');
-  });
+  if (!_licensesRegistered) {
+    _licensesRegistered = true;
+    LicenseRegistry.addLicense(() async* {
+      yield const LicenseEntryWithLineBreaks(
+        ['cburnett chess pieces'],
+        'Chess piece images by Colin M.L. Burnett '
+        '(https://en.wikipedia.org/wiki/User:Cburnett), licensed GPLv2 or '
+        'later. Copied from lichess-org/lila public/piece/cburnett.',
+      );
+    });
+  }
   runApp(const ChessGoApp());
 }
 
@@ -100,7 +108,7 @@ class HomeScreen extends StatelessWidget {
                   ? null
                   : () => Navigator.push(
                       context,
-                      MaterialPageRoute(builder: g.builder!),
+                      MaterialPageRoute<void>(builder: g.builder!),
                     ),
             ),
         ],

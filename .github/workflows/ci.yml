@@ -29,6 +29,26 @@ jobs:
       - run: flutter test
       - run: flutter test --platform chrome
 
+  chess3d:
+    name: chess3d typecheck, lint, tests, and bundle
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: chess3d
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+      - name: Enforce Bun-only lockfile hygiene
+        run: test ! -f package-lock.json && test ! -f yarn.lock && test ! -f pnpm-lock.yaml
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun run build
+      - name: Verify production bundle output
+        run: test -f dist/index.html
+
   android:
     name: Android debug APK + emulator integration test
     runs-on: ubuntu-latest
@@ -89,7 +109,7 @@ jobs:
   deploy-web:
     name: Deploy web to GitHub Pages
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [test, web]
+    needs: [test, chess3d, web]
     runs-on: ubuntu-latest
     permissions:
       pages: write

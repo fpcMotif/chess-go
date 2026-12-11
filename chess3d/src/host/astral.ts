@@ -87,12 +87,12 @@ const armillary = (): { group: THREE.Group; rings: Array<THREE.Object3D> } => {
   const brass = new THREE.MeshStandardMaterial({ color: BRASS, metalness: 1, roughness: 0.32 })
   const group = new THREE.Group()
   const rings: Array<THREE.Object3D> = []
-  for (const [radius, tiltX, tiltZ] of [[1.5, Math.PI / 2, 0], [1.35, Math.PI / 2, 0.4], [1.2, 0.35, 0], [1.05, Math.PI / 2, -0.7]] as const) {
+  for (const [radius, tiltX, tiltZ, planetColor] of [[1.5, Math.PI / 2, 0, 0x7fb3d5], [1.35, Math.PI / 2, 0.4, 0xd98c5f], [1.2, 0.35, 0, 0x9fd8b0], [1.05, Math.PI / 2, -0.7, 0xe0c27a]] as const) {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.035, 10, 96), brass)
     ring.rotation.set(tiltX, 0, tiltZ)
     const pivot = new THREE.Group()
     pivot.add(ring)
-    const planet = new THREE.Mesh(new THREE.SphereGeometry(0.09 + radius * 0.03, 16, 12), new THREE.MeshStandardMaterial({ color: [0x7fb3d5, 0xd98c5f, 0x9fd8b0, 0xe0c27a][rings.length], roughness: 0.5 }))
+    const planet = new THREE.Mesh(new THREE.SphereGeometry(0.09 + radius * 0.03, 16, 12), new THREE.MeshStandardMaterial({ color: planetColor, roughness: 0.5 }))
     planet.position.set(radius, 0, 0)
     ring.add(planet)
     group.add(pivot)
