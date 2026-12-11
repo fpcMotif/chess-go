@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -5,12 +7,31 @@ import '../../board/board_widget.dart';
 import 'chess.dart';
 
 BoardCoord _coord(int sq) => BoardCoord(fileOf(sq), rankOf(sq));
-int _square(BoardCoord c) => squareAt(c.file, c.rank);
+Square _square(BoardCoord c) => squareAt(c.file, c.rank);
 
-/// Local two-player chess with legal-move hints.
+abstract final class ChessKeys {
+  static const ValueKey<String> board = ValueKey<String>('chess-board');
+  static const ValueKey<String> status = ValueKey<String>('status');
+
+  static ValueKey<String> piece(int sq) =>
+      ValueKey<String>('piece-${squareName(sq)}');
+
+  static ValueKey<String> pieceAt(String sq) => piece(parseSquare(sq));
+
+  static ValueKey<String> promote(Role role) =>
+      ValueKey<String>('promote-${role.name}');
+}
+
+extension ChessPieceAsset on Piece {
+  String get cburnettAssetPath =>
+      'assets/pieces/cburnett/${side == Side.white ? 'w' : 'b'}'
+      '${role.letter.toUpperCase()}.svg';
+}
+
 class ChessScreen extends StatefulWidget {
-  const ChessScreen({super.key, this.initialFen});
+  const ChessScreen({super.key, this.initialPosition, this.initialFen});
 
+  final Position? initialPosition;
   final String? initialFen;
 
   @override
@@ -19,16 +40,17 @@ class ChessScreen extends StatefulWidget {
 
 class _ChessScreenState extends State<ChessScreen> {
   late ChessGame _game = _newGame();
-  int? _selected;
+  Square? _selected;
   bool _flipped = false;
-
-  /// Move to animate on the next build: set only for tap moves, since a
-  /// drag already shows the piece travelling.
   Move? _animate;
+  RookHop? _animateRook;
   int _token = 0;
 
   ChessGame _newGame() => ChessGame(
-    widget.initialFen == null ? null : Position.fromFen(widget.initialFen!),
+    widget.initialPosition ??
+        (widget.initialFen == null
+            ? null
+            : Position.fromFen(widget.initialFen!)),
   );
 
   Position get _pos => _game.position;
@@ -43,7 +65,7 @@ class _ChessScreenState extends State<ChessScreen> {
     if (sel != null &&
         sel != sq &&
         _pos.movesFrom(sel).any((m) => m.to == sq)) {
-      _tryMove(sel, sq, animate: true);
+      unawaited(_tryMove(sel, sq, animate: true));
       return;
     }
     setState(() => _selected = (sel != sq && _ownPiece(sq)) ? sq : null);
@@ -56,7 +78,7 @@ class _ChessScreenState extends State<ChessScreen> {
       setState(() => _selected = f);
       return;
     }
-    _tryMove(f, t, animate: false);
+    unawaited(_tryMove(f, t, animate: false));
   }
 
   Future<void> _tryMove(int from, int to, {required bool animate}) async {
@@ -71,10 +93,12 @@ class _ChessScreenState extends State<ChessScreen> {
       if (role == null || !mounted) return;
       move = candidates.firstWhere((m) => m.promotion == role);
     }
+    final rookHop = animate ? _pos.castlingRookHop(move) : null;
     setState(() {
       _game.play(move);
       _selected = null;
       _animate = animate ? move : null;
+      _animateRook = rookHop;
       _token++;
     });
   }
@@ -87,14 +111,9 @@ class _ChessScreenState extends State<ChessScreen> {
         Wrap(
           alignment: WrapAlignment.center,
           children: [
-            for (final role in const [
-              Role.queen,
-              Role.rook,
-              Role.bishop,
-              Role.knight,
-            ])
+            for (final role in Role.promotionRoles)
               InkWell(
-                key: ValueKey('promote-${role.name}'),
+                key: ChessKeys.promote(role),
                 onTap: () => Navigator.pop(context, role),
                 child: SizedBox(
                   width: 64,
@@ -112,12 +131,14 @@ class _ChessScreenState extends State<ChessScreen> {
     _game.undo();
     _selected = null;
     _animate = null;
+    _animateRook = null;
   });
 
   void _reset() => setState(() {
     _game = _newGame();
     _selected = null;
     _animate = null;
+    _animateRook = null;
   });
 
   String get _status {
@@ -136,17 +157,10 @@ class _ChessScreenState extends State<ChessScreen> {
   Map<BoardCoord, BoardCoord> get _slides {
     final m = _animate;
     if (m == null) return const {};
-    final slides = {_coord(m.to): _coord(m.from)};
-    // Castling also moves the rook.
-    if (_game.lastMove == m &&
-        _pos[m.to]?.role == Role.king &&
-        (m.to - m.from).abs() == 2) {
-      final kingSide = m.to > m.from;
-      final rookFrom = kingSide ? m.from + 3 : m.from - 4;
-      final rookTo = kingSide ? m.from + 1 : m.from - 1;
-      slides[_coord(rookTo)] = _coord(rookFrom);
-    }
-    return slides;
+    return {
+      _coord(m.to): _coord(m.from),
+      if (_animateRook case final hop?) _coord(hop.to): _coord(hop.from),
+    };
   }
 
   @override
@@ -155,17 +169,14 @@ class _ChessScreenState extends State<ChessScreen> {
     final last = _game.lastMove;
     final king = pos.isCheck ? pos.kingSquare(pos.turn) : null;
     final board = BoardWidget(
-      key: const ValueKey('chess-board'),
+      key: ChessKeys.board,
       files: 8,
       ranks: 8,
       flipped: _flipped,
       pieces: {
         for (var sq = 0; sq < 64; sq++)
           if (pos[sq] != null)
-            _coord(sq): ChessPieceView(
-              pos[sq]!,
-              key: ValueKey('piece-${squareName(sq)}'),
-            ),
+            _coord(sq): ChessPieceView(pos[sq]!, key: ChessKeys.piece(sq)),
       },
       selected: _selected == null ? null : _coord(_selected!),
       lastMove: last == null ? const [] : [_coord(last.from), _coord(last.to)],
@@ -252,7 +263,7 @@ class _SidePanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(status, key: const ValueKey('status'), style: text.titleMedium),
+          Text(status, key: ChessKeys.status, style: text.titleMedium),
           const SizedBox(height: 8),
           Expanded(
             child: ListView(
@@ -273,15 +284,12 @@ class _SidePanel extends StatelessWidget {
   }
 }
 
-/// Draws a piece from the cburnett SVG set (GPLv2+, see assets README).
 class ChessPieceView extends StatelessWidget {
   const ChessPieceView(this.piece, {super.key});
 
   final Piece piece;
 
-  String get asset =>
-      'assets/pieces/cburnett/${piece.side == Side.white ? 'w' : 'b'}'
-      '${piece.role.letter.toUpperCase()}.svg';
+  String get asset => piece.cburnettAssetPath;
 
   @override
   Widget build(BuildContext context) => Semantics(

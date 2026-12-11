@@ -1,4 +1,5 @@
 import AppKit
+import ChessCore
 import RealityKit
 import simd
 
@@ -11,7 +12,7 @@ final class World {
 
   init(saga: Saga) {
     moteRises = saga.abyss.moteRises
-    rng = SplitMix(seed: UInt64(saga.id.utf8.reduce(99) { $0 &* 31 &+ UInt64($1) }))
+    rng = SplitMix(seed: saga.id.worldSeed)
     buildMonuments(saga)
     buildRocks(saga)
     buildMotes(saga)

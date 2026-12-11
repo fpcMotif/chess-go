@@ -69,6 +69,18 @@ private struct Ripple {
   let strength: Float
 }
 
+nonisolated struct GhostSlot: Hashable, Sendable {
+  let side: Side
+  let role: Role
+  let ordinal: Int
+
+  var phaseOffset: Float {
+    let sideSeed = side == .white ? 0 : 19
+    let roleSeed = Int(role.rawValue.asciiValue ?? 0)
+    return Float((sideSeed + roleSeed * 7 + ordinal * 11) % 60)
+  }
+}
+
 func squareCenter(_ sq: Square) -> SIMD3<Float> {
   [Float(fileOf(sq)) - 3.5, 0, 3.5 - Float(rankOf(sq))]
 }
@@ -106,7 +118,7 @@ final class Arena {
   private var world: World
   private let selectionSigil = ModelEntity(mesh: .generatePlane(width: 1.25, depth: 1.25))
   private var auraLit: Entity?
-  private var ghosts: [String: Entity] = [:]
+  private var ghosts: [GhostSlot: Entity] = [:]
   private var mated: Square?
   private var finaleWinner: Side?
   private var introT: Float = 0
@@ -332,8 +344,9 @@ final class Arena {
     finaleWinner = winner
     let color = saga.army(winner).strikeColor
     let pos = restPosition(sq)
+    king.entity.components.remove(BoardPieceComponent.self)
     spawn(king.entity, .dissolve(drift: [0, 0.3, 0]), life: 4.5)
-    let ghost = factory.makeEntity(king.piece)
+    let ghost = factory.makeEntity(king.piece, isBoardPiece: false)
     Wizardry.paint(ghost, unlit(saga.army(loser).strikeColor, 0.3))
     ghost.position = pos
     spawn(ghost, .soul, life: 5)
@@ -359,12 +372,12 @@ final class Arena {
       guard let piece = p[sq] else { continue }
       fallen[piece.side]![piece.role, default: 0] -= 1
     }
-    var wanted: [String: (Piece, Int)] = [:]
+    var wanted: [GhostSlot: (Piece, Int)] = [:]
     for side in [Side.white, .black] {
       var slot = 0
       for role in [Role.queen, .rook, .bishop, .knight, .pawn] {
         for n in 0..<max(0, fallen[side]![role] ?? 0) {
-          wanted["\(side)-\(role)-\(n)"] = (Piece(side, role), slot)
+          wanted[GhostSlot(side: side, role: role, ordinal: n)] = (Piece(side, role), slot)
           slot += 1
         }
       }
@@ -374,8 +387,7 @@ final class Arena {
       ghosts[key] = nil
     }
     for (key, (piece, slot)) in wanted where ghosts[key] == nil {
-      let g = factory.makeEntity(piece)
-      g.name = "ghost"
+      let g = factory.makeEntity(piece, isBoardPiece: false)
       Wizardry.paint(g, unlit(saga.army(piece.side).strikeColor, 0.5))
       g.position = [piece.side == .white ? 5.4 : -5.4, 0.25, -3.6 + Float(slot) * 0.5]
       g.orientation = simd_quatf(angle: .pi / 2, axis: [0, 1, 0])
@@ -390,7 +402,7 @@ final class Arena {
       f.actor.entity.removeFromParent()
     }
     flights.removeAll()
-    for e in Array(root.children) where e.name.hasPrefix("white-") || e.name.hasPrefix("black-") {
+    for e in Array(root.children) where e.components.has(BoardPieceComponent.self) {
       e.removeFromParent()
     }
     actors.removeAll()
@@ -472,8 +484,8 @@ final class Arena {
         Wizardry.set(a.entity, dissolve: 0, aura: 0.7 + 0.5 * sin(time * 3 + phases[sq]))
       }
     }
-    for (key, g) in ghosts {
-      let ph = Float(key.utf8.reduce(0) { $0 &+ Int($1) } % 60)
+    for (slot, g) in ghosts {
+      let ph = slot.phaseOffset
       g.position.y = 0.25 + 0.1 * sin(time * 0.7 + ph)
       g.orientation = simd_quatf(angle: .pi / 2 + 0.1 * sin(time * 0.5 + ph), axis: [0, 1, 0])
     }
@@ -564,6 +576,7 @@ final class Arena {
         let fresh = factory.makeEntity(promo)
         for child in Array(f.actor.entity.children) { child.removeFromParent() }
         for child in Array(fresh.children) { f.actor.entity.addChild(child) }
+        f.actor.entity.components.set(BoardPieceComponent(piece: promo))
         f.promoteTo = nil
         let color = saga.army(promo.side).strikeColor
         flash(at: b + [0, 0.8, 0], color: color, peak: 300_000)
@@ -845,9 +858,9 @@ final class Arena {
 
   private func shatter(_ victim: Entity, piece: Piece, at pos: SIMD3<Float>, color: UInt32, push: SIMD3<Float>) {
     victim.removeFromParent()
+    victim.components.remove(BoardPieceComponent.self)
     spawn(victim, .dissolve(drift: push * 0.9 + [0, 0.25, 0]), life: 0.8)
-    let ghost = factory.makeEntity(piece)
-    ghost.name = "soul"
+    let ghost = factory.makeEntity(piece, isBoardPiece: false)
     Wizardry.paint(ghost, unlit(saga.army(piece.side).strikeColor, 0.3))
     ghost.position = pos
     spawn(ghost, .soul, life: 2.2)

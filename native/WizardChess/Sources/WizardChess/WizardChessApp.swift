@@ -4,14 +4,23 @@ import SwiftUI
 
 @main
 struct WizardChessApp: App {
+  private let launchOptions: LaunchOptions
+
   init() {
+    do {
+      launchOptions = try LaunchOptions.parse(CommandLine.arguments)
+    } catch {
+      FileHandle.standardError.write(
+        Data("WizardChess: invalid launch arguments (\(error))\n".utf8))
+      exit(2)
+    }
     NSApplication.shared.setActivationPolicy(.regular)
     NSApplication.shared.activate()
   }
 
   var body: some Scene {
     WindowGroup("Merlin's Chess") {
-      ContentView()
+      ContentView(launchOptions: launchOptions)
         .frame(minWidth: 900, minHeight: 640)
     }
     .windowStyle(.hiddenTitleBar)
@@ -22,11 +31,17 @@ private let ink = Color(red: 0.96, green: 0.91, blue: 0.78)
 private let ember = Color(red: 1, green: 0.35, blue: 0.12)
 
 struct ContentView: View {
-  @State private var model = GameModel()
+  private let launchMode: LaunchMode
+  @State private var model: GameModel
+
+  init(launchOptions: LaunchOptions = LaunchOptions()) {
+    launchMode = launchOptions.mode
+    _model = State(initialValue: GameModel(saga: Saga.of(launchOptions.saga)))
+  }
 
   var body: some View {
     ZStack {
-      BoardView(model: model)
+      BoardView(model: model, launchMode: launchMode)
         .ignoresSafeArea()
       VStack(alignment: .leading, spacing: 0) {
         header
@@ -42,12 +57,17 @@ struct ContentView: View {
         PromotionPicker(side: p.side) { model.choosePromotion($0) }
       }
       if let b = model.banner {
-        Banner(text: b.text, color: Color(nsColor: NSColor(hex: model.saga.army(b.side).strikeColor)))
-          .id(b.id)
-          .transition(.asymmetric(insertion: .scale(scale: 1.6).combined(with: .opacity), removal: .opacity))
+        Banner(
+          text: b.text,
+          color: Color(nsColor: NSColor(hex: model.saga.army(b.side).strikeColor))
+        )
+        .id(b.id)
+        .transition(
+          .asymmetric(
+            insertion: .scale(scale: 1.6).combined(with: .opacity), removal: .opacity))
       }
     }
-    .animation(.spring(duration: 0.5, bounce: 0.35), value: model.banner?.id)
+    .animation(.spring(duration: 0.5, bounce: 0.35), value: model.banner)
     .preferredColorScheme(.dark)
   }
 
@@ -57,7 +77,9 @@ struct ContentView: View {
         .font(.system(size: 30, weight: .black, design: .serif))
         .tracking(6)
         .foregroundStyle(
-          LinearGradient(colors: [ink, Color(red: 0.85, green: 0.66, blue: 0.23)], startPoint: .top, endPoint: .bottom))
+          LinearGradient(
+            colors: [ink, Color(red: 0.85, green: 0.66, blue: 0.23)], startPoint: .top,
+            endPoint: .bottom))
       HStack(spacing: 8) {
         ForEach(Saga.all) { saga in
           Button(saga.title) { model.saga = saga }
@@ -65,7 +87,11 @@ struct ContentView: View {
             .font(.system(size: 12, weight: .bold, design: .serif))
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(model.saga == saga ? AnyShapeStyle(ink.opacity(0.9)) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
+            .background(
+              model.saga == saga
+                ? AnyShapeStyle(ink.opacity(0.9)) : AnyShapeStyle(.ultraThinMaterial),
+              in: Capsule()
+            )
             .foregroundStyle(model.saga == saga ? Color.black : ink)
         }
       }
@@ -89,12 +115,7 @@ struct ContentView: View {
       RuneButton(title: "Opera duel", symbol: "theatermasks") { model.replayOperaGame() }
     }
     .task {
-      if let id = CommandLine.arguments.first(where: { $0.hasPrefix("--saga=") })?.dropFirst(7),
-        let saga = Saga.all.first(where: { $0.id == id })
-      {
-        model.saga = saga
-      }
-      if CommandLine.arguments.contains("--demo") { model.replayOperaGame() }
+      if launchMode == .demo { model.replayOperaGame() }
     }
   }
 }
@@ -151,7 +172,8 @@ private struct MoveLog: View {
         VStack(alignment: .leading, spacing: 3) {
           ForEach(rows, id: \.0) { row in
             HStack(spacing: 10) {
-              Text("\(row.0).").foregroundStyle(ink.opacity(0.45)).frame(width: 28, alignment: .trailing)
+              Text("\(row.0).").foregroundStyle(ink.opacity(0.45)).frame(
+                width: 28, alignment: .trailing)
               Text(row.1).frame(width: 56, alignment: .leading)
               Text(row.2).frame(width: 56, alignment: .leading)
             }
@@ -175,10 +197,6 @@ private struct PromotionPicker: View {
   let choose: (Role?) -> Void
 
   var body: some View {
-    let glyphs: [(Role, String)] =
-      side == .white
-      ? [(.queen, "♕"), (.rook, "♖"), (.bishop, "♗"), (.knight, "♘")]
-      : [(.queen, "♛"), (.rook, "♜"), (.bishop, "♝"), (.knight, "♞")]
     ZStack {
       Color.black.opacity(0.45).ignoresSafeArea().onTapGesture { choose(nil) }
       VStack(spacing: 14) {
@@ -186,9 +204,13 @@ private struct PromotionPicker: View {
           .font(.system(size: 18, weight: .bold, design: .serif))
           .foregroundStyle(ink)
         HStack(spacing: 12) {
-          ForEach(glyphs, id: \.0) { role, glyph in
-            Button { choose(role) } label: {
-              Text(glyph).font(.system(size: 44)).frame(width: 72, height: 72)
+          ForEach(Role.promotionRoles, id: \.self) { role in
+            Button {
+              choose(role)
+            } label: {
+              Text(Piece(side, role).unicodeSymbol)
+                .font(.system(size: 44))
+                .frame(width: 72, height: 72)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
             }
             .buttonStyle(.plain)

@@ -3,6 +3,12 @@
 
 using namespace metal;
 
+enum AbyssStyle : int {
+  AbyssStyleTempest = 0,
+  AbyssStyleWildfire = 1,
+  AbyssStyleCelestialRiver = 2,
+};
+
 static float hash3(float3 p) {
   p = fract(p * 0.3183099 + 0.1);
   p *= 17.0;
@@ -72,7 +78,7 @@ static float fbm(float3 p) {
 void abyssSurface(realitykit::surface_parameters params) {
   auto mat = params.material_constants();
   float4 custom = params.uniforms().custom_parameter();
-  float style = custom.x;
+  int styleId = int(rint(custom.x));
   float t = params.uniforms().time() * custom.y;
   float2 uv = params.geometry().uv0() * 5.0;
   float3 dark = float3(mat.base_color_tint());
@@ -83,23 +89,31 @@ void abyssSurface(realitykit::surface_parameters params) {
   float curl = fbm(q * 2.1 - float3(t * 0.09, t * 0.04, 0.0));
   float glow;
   float3 color;
-  if (style < 0.5) {
-    float bolt = pow(saturate(1.0 - abs(curl - 0.52) * 18.0), 3.0);
-    float strike = step(0.93, hash3(float3(floor(t * 5.0), 1.0, 7.0)));
-    glow = smoothstep(0.42, 0.78, flow);
-    color = mix(dark, bright, glow) + bright * bolt * (0.25 + strike * 2.5);
-  } else if (style < 1.5) {
-    float ember = pow(noise3(float3(uv * 9.0, t * 0.6)), 14.0) * 4.0;
-    float wave = smoothstep(0.35, 0.8, flow + 0.08 * sin(uv.x * 6.0 + t));
-    color = mix(dark, bright, wave) + float3(1.0, 0.45, 0.1) * ember;
-    glow = wave;
-  } else {
-    float2 drift = uv + float2(t * 0.25, 0.0);
-    float star = pow(hash3(float3(floor(drift * 24.0), 3.0)), 60.0) * 3.0;
-    float twinkle = 0.6 + 0.4 * sin(t * 4.0 + hash3(float3(floor(drift * 24.0), 9.0)) * 40.0);
-    float river = smoothstep(0.3, 0.85, flow * (1.0 - abs(params.geometry().uv0().y - 0.5) * 1.3));
-    color = mix(dark, bright, river) + bright * star * twinkle;
-    glow = river;
+  switch (styleId) {
+    case AbyssStyleTempest: {
+      float bolt = pow(saturate(1.0 - abs(curl - 0.52) * 18.0), 3.0);
+      float strike = step(0.93, hash3(float3(floor(t * 5.0), 1.0, 7.0)));
+      glow = smoothstep(0.42, 0.78, flow);
+      color = mix(dark, bright, glow) + bright * bolt * (0.25 + strike * 2.5);
+      break;
+    }
+    case AbyssStyleWildfire: {
+      float ember = pow(noise3(float3(uv * 9.0, t * 0.6)), 14.0) * 4.0;
+      float wave = smoothstep(0.35, 0.8, flow + 0.08 * sin(uv.x * 6.0 + t));
+      color = mix(dark, bright, wave) + float3(1.0, 0.45, 0.1) * ember;
+      glow = wave;
+      break;
+    }
+    case AbyssStyleCelestialRiver:
+    default: {
+      float2 drift = uv + float2(t * 0.25, 0.0);
+      float star = pow(hash3(float3(floor(drift * 24.0), 3.0)), 60.0) * 3.0;
+      float twinkle = 0.6 + 0.4 * sin(t * 4.0 + hash3(float3(floor(drift * 24.0), 9.0)) * 40.0);
+      float river = smoothstep(0.3, 0.85, flow * (1.0 - abs(params.geometry().uv0().y - 0.5) * 1.3));
+      color = mix(dark, bright, river) + bright * star * twinkle;
+      glow = river;
+      break;
+    }
   }
   float3 centerFade = float3(1.0 - 0.6 * smoothstep(0.0, 0.5, length(params.geometry().uv0() - 0.5)));
   params.surface().set_base_color(half3(color * centerFade));

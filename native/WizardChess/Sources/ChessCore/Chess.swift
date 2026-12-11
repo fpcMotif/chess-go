@@ -7,8 +7,10 @@ public enum Side: Sendable, Hashable {
 public enum Role: Character, Sendable, Hashable, CaseIterable {
   case pawn = "p", knight = "n", bishop = "b", rook = "r", queen = "q", king = "k"
 
+  public static let promotionRoles: [Role] = [.queen, .rook, .bishop, .knight]
+
   public init?(letter: Character) {
-    guard let lower = letter.lowercased().first else { return nil }
+    guard letter.isASCII, let lower = letter.lowercased().first else { return nil }
     self.init(rawValue: lower)
   }
 }
@@ -25,6 +27,23 @@ public struct Piece: Sendable, Hashable {
   public var fenChar: Character {
     side == .white ? Character(role.rawValue.uppercased()) : role.rawValue
   }
+
+  public var unicodeSymbol: String {
+    switch (side, role) {
+    case (.white, .king): "♔"
+    case (.white, .queen): "♕"
+    case (.white, .rook): "♖"
+    case (.white, .bishop): "♗"
+    case (.white, .knight): "♘"
+    case (.white, .pawn): "♙"
+    case (.black, .king): "♚"
+    case (.black, .queen): "♛"
+    case (.black, .rook): "♜"
+    case (.black, .bishop): "♝"
+    case (.black, .knight): "♞"
+    case (.black, .pawn): "♟"
+    }
+  }
 }
 
 public typealias Square = Int
@@ -38,8 +57,57 @@ public func squareName(_ sq: Square) -> String {
   return "\(file)\(rankOf(sq) + 1)"
 }
 
-public enum ChessError: Error, Equatable {
+public enum Squares {
+  public static let a1: Square = 0
+  public static let e1: Square = 4
+  public static let h1: Square = 7
+  public static let a8: Square = 56
+  public static let e8: Square = 60
+  public static let h8: Square = 63
+
+  public static func kingHome(_ side: Side) -> Square {
+    side == .white ? e1 : e8
+  }
+}
+
+public enum CastleSide: Sendable, Hashable, CaseIterable {
+  case kingSide, queenSide
+
+  public var kingDelta: Int { self == .kingSide ? 2 : -2 }
+  public var rookFromOffset: Int { self == .kingSide ? 3 : -4 }
+  public var rookToOffset: Int { self == .kingSide ? 1 : -1 }
+  public var kingTransitOffsets: [Int] { self == .kingSide ? [1, 2] : [-1, -2] }
+  public var emptyBetweenOffsets: [Int] { self == .kingSide ? [1, 2] : [-1, -2, -3] }
+
+  public init?(kingFrom: Square, kingTo: Square) {
+    guard rankOf(kingFrom) == rankOf(kingTo) else { return nil }
+    switch kingTo - kingFrom {
+    case 2: self = .kingSide
+    case -2: self = .queenSide
+    default: return nil
+    }
+  }
+
+  public func rookHop(kingFrom: Square) -> RookHop {
+    RookHop(side: self, from: kingFrom + rookFromOffset, to: kingFrom + rookToOffset)
+  }
+}
+
+public struct RookHop: Sendable, Hashable {
+  public let side: CastleSide
+  public let from: Square
+  public let to: Square
+
+  public init(side: CastleSide, from: Square, to: Square) {
+    self.side = side
+    self.from = from
+    self.to = to
+  }
+}
+
+public enum ChessError: Error, Equatable, Sendable {
   case badSquare(String)
+  case badUci(String)
   case badFen(String)
   case illegalMove(String)
   case illegalSan(String)
@@ -71,12 +139,20 @@ public struct Move: Sendable, Hashable, CustomStringConvertible {
 
   public init(uci s: String) throws(ChessError) {
     let chars = Array(s)
-    guard chars.count == 4 || chars.count == 5 else { throw .badSquare(s) }
-    let promo: Role? = chars.count == 5 ? Role(letter: chars[4]) : nil
-    self.init(
-      try parseSquare(String(chars[0...1])),
-      try parseSquare(String(chars[2...3])),
-      promotion: promo)
+    guard chars.count == 4 || chars.count == 5,
+      let from = try? parseSquare(String(chars[0...1])),
+      let to = try? parseSquare(String(chars[2...3]))
+    else {
+      throw .badUci(s)
+    }
+    var promo: Role?
+    if chars.count == 5 {
+      guard let r = Role(letter: chars[4]), Role.promotionRoles.contains(r) else {
+        throw .badUci(s)
+      }
+      promo = r
+    }
+    self.init(from, to, promotion: promo)
   }
 
   public var description: String { uci }
@@ -86,7 +162,6 @@ private let knightSteps = [(1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1),
 private let kingSteps = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]
 private let rookDirs = [(1, 0), (0, 1), (-1, 0), (0, -1)]
 private let bishopDirs = [(1, 1), (-1, 1), (-1, -1), (1, -1)]
-private let promotionRoles: [Role] = [.queen, .rook, .bishop, .knight]
 
 public let startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 
@@ -112,39 +187,100 @@ public struct Position: Sendable, Hashable {
 
   public init(fen: String) throws(ChessError) {
     let parts = fen.split(whereSeparator: \.isWhitespace).map(String.init)
-    guard parts.count >= 4 else { throw .badFen(fen) }
+    guard (4...6).contains(parts.count) else { throw .badFen(fen) }
+
     var board = [Piece?](repeating: nil, count: 64)
     let rows = parts[0].split(separator: "/", omittingEmptySubsequences: false)
     guard rows.count == 8 else { throw .badFen(fen) }
     for (i, row) in rows.enumerated() {
       let rank = 7 - i
       var file = 0
+      var prevWasDigit = false
       for c in row {
-        if let n = c.wholeNumberValue {
-          file += n
+        if let ascii = c.asciiValue, (49...56).contains(ascii) {
+          guard !prevWasDigit else { throw .badFen(fen) }
+          file += Int(ascii - 48)
+          prevWasDigit = true
         } else {
-          guard file < 8, let role = Role(letter: c) else { throw .badFen(fen) }
+          prevWasDigit = false
+          guard c.isASCII, file < 8, let role = Role(letter: c) else { throw .badFen(fen) }
           board[squareAt(file, rank)] = Piece(c.isUppercase ? .white : .black, role)
           file += 1
         }
       }
       guard file == 8 else { throw .badFen(fen) }
     }
+
+    let turn: Side
+    switch parts[1] {
+    case "w": turn = .white
+    case "b": turn = .black
+    default: throw .badFen(fen)
+    }
+
     var castling: Castling = []
-    if parts[2].contains("K") { castling.insert(.whiteKing) }
-    if parts[2].contains("Q") { castling.insert(.whiteQueen) }
-    if parts[2].contains("k") { castling.insert(.blackKing) }
-    if parts[2].contains("q") { castling.insert(.blackQueen) }
+    if parts[2] != "-" {
+      guard !parts[2].isEmpty else { throw .badFen(fen) }
+      var seen: Set<Character> = []
+      for c in parts[2] {
+        guard seen.insert(c).inserted else { throw .badFen(fen) }
+        switch c {
+        case "K": castling.insert(.whiteKing)
+        case "Q": castling.insert(.whiteQueen)
+        case "k": castling.insert(.blackKing)
+        case "q": castling.insert(.blackQueen)
+        default: throw .badFen(fen)
+        }
+      }
+    }
+
+    let epSquare: Square?
+    if parts[3] == "-" {
+      epSquare = nil
+    } else {
+      guard let sq = try? parseSquare(parts[3]),
+        rankOf(sq) == (turn == .white ? 5 : 2)
+      else {
+        throw .badFen(fen)
+      }
+      epSquare = sq
+    }
+
+    let halfmoves: Int
+    if parts.count > 4 {
+      guard parts[4].allSatisfy({ $0.isASCII && $0.isNumber }),
+        let h = Int(parts[4]), h >= 0
+      else {
+        throw .badFen(fen)
+      }
+      halfmoves = h
+    } else {
+      halfmoves = 0
+    }
+
+    let fullmoves: Int
+    if parts.count > 5 {
+      guard parts[5].allSatisfy({ $0.isASCII && $0.isNumber }),
+        let f = Int(parts[5]), f >= 1
+      else {
+        throw .badFen(fen)
+      }
+      fullmoves = f
+    } else {
+      fullmoves = 1
+    }
+
     self.board = board
-    self.turn = parts[1] == "b" ? .black : .white
+    self.turn = turn
     self.castling = castling
-    self.epSquare = parts[3] == "-" ? nil : try parseSquare(parts[3])
-    self.halfmoves = parts.count > 4 ? Int(parts[4]) ?? 0 : 0
-    self.fullmoves = parts.count > 5 ? Int(parts[5]) ?? 1 : 1
+    self.epSquare = epSquare
+    self.halfmoves = halfmoves
+    self.fullmoves = fullmoves
   }
 
   public var fen: String {
     var rows: [String] = []
+    rows.reserveCapacity(8)
     for rank in stride(from: 7, through: 0, by: -1) {
       var row = ""
       var empty = 0
@@ -177,7 +313,7 @@ public struct Position: Sendable, Hashable {
   public subscript(sq: Square) -> Piece? { board[sq] }
 
   public func kingSquare(_ side: Side) -> Square? {
-    board.firstIndex { $0 == Piece(side, .king) }
+    board.firstIndex(of: Piece(side, .king))
   }
 
   public func isAttacked(_ sq: Square, by: Side) -> Bool {
@@ -190,8 +326,10 @@ public struct Position: Sendable, Hashable {
     let pawnDr = by == .white ? -1 : 1
     let pawn = Piece(by, .pawn)
     if at(-1, pawnDr) == pawn || at(1, pawnDr) == pawn { return true }
-    if knightSteps.contains(where: { at($0.0, $0.1) == Piece(by, .knight) }) { return true }
-    if kingSteps.contains(where: { at($0.0, $0.1) == Piece(by, .king) }) { return true }
+    let knight = Piece(by, .knight)
+    for (df, dr) in knightSteps where at(df, dr) == knight { return true }
+    let king = Piece(by, .king)
+    for (df, dr) in kingSteps where at(df, dr) == king { return true }
     func slide(_ dirs: [(Int, Int)], _ a: Role, _ b: Role) -> Bool {
       for (df, dr) in dirs {
         var nf = f + df, nr = r + dr
@@ -216,8 +354,22 @@ public struct Position: Sendable, Hashable {
     return isAttacked(k, by: side.opposite)
   }
 
+  private func isEnPassant(_ m: Move) -> Bool {
+    guard let ep = epSquare, m.to == ep,
+      (0..<64).contains(m.from), (0..<64).contains(m.to),
+      board[m.to] == nil, let mover = board[m.from], mover.role == .pawn
+    else { return false }
+    let dir = mover.side == .white ? 1 : -1
+    guard abs(fileOf(m.to) - fileOf(m.from)) == 1,
+      rankOf(m.to) - rankOf(m.from) == dir
+    else { return false }
+    let victimSq = squareAt(fileOf(m.to), rankOf(m.from))
+    return board[victimSq] == Piece(mover.side.opposite, .pawn)
+  }
+
   private func pseudoLegal() -> [Move] {
     var moves: [Move] = []
+    moves.reserveCapacity(48)
     let us = turn, them = turn.opposite
     for from in 0..<64 {
       guard let p = board[from], p.side == us else { continue }
@@ -253,7 +405,9 @@ public struct Position: Sendable, Hashable {
         let lastRank = us == .white ? 7 : 0
         func addPawn(_ to: Square) {
           if rankOf(to) == lastRank {
-            moves += promotionRoles.map { Move(from, to, promotion: $0) }
+            for promo in Role.promotionRoles {
+              moves.append(Move(from, to, promotion: promo))
+            }
           } else {
             moves.append(Move(from, to))
           }
@@ -264,14 +418,16 @@ public struct Position: Sendable, Hashable {
           let two = from + 16 * dir
           if r == startRank && board[two] == nil { moves.append(Move(from, two)) }
         }
-        for df in [-1, 1] {
+        for df in stride(from: -1, through: 1, by: 2) {
           let nf = f + df
           guard (0..<8).contains(nf) else { continue }
           let to = squareAt(nf, r + dir)
-          if board[to]?.side == them || to == epSquare { addPawn(to) }
+          if board[to]?.side == them || isEnPassant(Move(from, to)) {
+            addPawn(to)
+          }
         }
       case .knight:
-        knightSteps.forEach { addStep($0.0, $0.1) }
+        for (df, dr) in knightSteps { addStep(df, dr) }
       case .bishop:
         addSlides(bishopDirs)
       case .rook:
@@ -280,7 +436,7 @@ public struct Position: Sendable, Hashable {
         addSlides(rookDirs)
         addSlides(bishopDirs)
       case .king:
-        kingSteps.forEach { addStep($0.0, $0.1) }
+        for (df, dr) in kingSteps { addStep(df, dr) }
         addCastles(from, &moves)
       }
     }
@@ -289,22 +445,20 @@ public struct Position: Sendable, Hashable {
 
   private func addCastles(_ kingFrom: Square, _ moves: inout [Move]) {
     let us = turn, them = turn.opposite
-    let home = us == .white ? 4 : 60
+    let home = Squares.kingHome(us)
     guard kingFrom == home else { return }
-    let kSide: Castling = us == .white ? .whiteKing : .blackKing
-    let qSide: Castling = us == .white ? .whiteQueen : .blackQueen
-    guard !castling.isDisjoint(with: [kSide, qSide]), !isAttacked(home, by: them) else { return }
+    let kRight: Castling = us == .white ? .whiteKing : .blackKing
+    let qRight: Castling = us == .white ? .whiteQueen : .blackQueen
+    guard !castling.isDisjoint(with: [kRight, qRight]), !isAttacked(home, by: them) else { return }
     let rook = Piece(us, .rook)
-    if castling.contains(kSide), board[home + 3] == rook, board[home + 1] == nil,
-      board[home + 2] == nil, !isAttacked(home + 1, by: them), !isAttacked(home + 2, by: them)
-    {
-      moves.append(Move(home, home + 2))
-    }
-    if castling.contains(qSide), board[home - 4] == rook, board[home - 1] == nil,
-      board[home - 2] == nil, board[home - 3] == nil, !isAttacked(home - 1, by: them),
-      !isAttacked(home - 2, by: them)
-    {
-      moves.append(Move(home, home - 2))
+    for side in CastleSide.allCases {
+      let right = side == .kingSide ? kRight : qRight
+      guard castling.contains(right),
+        board[home + side.rookFromOffset] == rook,
+        side.emptyBetweenOffsets.allSatisfy({ board[home + $0] == nil }),
+        side.kingTransitOffsets.allSatisfy({ !isAttacked(home + $0, by: them) })
+      else { continue }
+      moves.append(Move(home, home + side.kingDelta))
     }
   }
 
@@ -319,17 +473,28 @@ public struct Position: Sendable, Hashable {
   public func isLegal(_ m: Move) -> Bool { legalMoves.contains(m) }
 
   public func isCapture(_ m: Move) -> Bool {
-    board[m.to] != nil || (board[m.from]?.role == .pawn && m.to == epSquare)
+    ((0..<64).contains(m.to) && board[m.to] != nil) || isEnPassant(m)
+  }
+
+  public func castlingRookHop(_ m: Move) -> RookHop? {
+    guard (0..<64).contains(m.from),
+      let mover = board[m.from], mover.role == .king,
+      m.from == Squares.kingHome(mover.side),
+      let side = CastleSide(kingFrom: m.from, kingTo: m.to)
+    else {
+      return nil
+    }
+    return side.rookHop(kingFrom: m.from)
   }
 
   public func isCastle(_ m: Move) -> Bool {
-    board[m.from]?.role == .king && abs(m.to - m.from) == 2
+    castlingRookHop(m) != nil
   }
 
   public func capturedSquare(_ m: Move) -> Square? {
-    if board[m.to] != nil { return m.to }
-    if board[m.from]?.role == .pawn && m.to == epSquare {
-      return m.to + (turn == .white ? -8 : 8)
+    if (0..<64).contains(m.to), board[m.to] != nil { return m.to }
+    if isEnPassant(m) {
+      return squareAt(fileOf(m.to), rankOf(m.from))
     }
     return nil
   }
@@ -339,34 +504,37 @@ public struct Position: Sendable, Hashable {
     return applying(m)
   }
 
+  private static func stripCornerCastling(_ sq: Square, _ rights: inout Castling) {
+    switch sq {
+    case Squares.a1: rights.remove(.whiteQueen)
+    case Squares.h1: rights.remove(.whiteKing)
+    case Squares.a8: rights.remove(.blackQueen)
+    case Squares.h8: rights.remove(.blackKing)
+    default: break
+    }
+  }
+
   private func applying(_ m: Move) -> Position {
     var next = self
     guard let p = board[m.from] else { return next }
     let capture = isCapture(m)
     next.epSquare = nil
     if p.role == .pawn {
-      if m.to == epSquare { next.board[m.to + (p.side == .white ? -8 : 8)] = nil }
+      if isEnPassant(m) {
+        next.board[squareAt(fileOf(m.to), rankOf(m.from))] = nil
+      }
       if abs(m.to - m.from) == 16 { next.epSquare = (m.from + m.to) / 2 }
     }
+    if let hop = castlingRookHop(m) {
+      next.board[hop.to] = board[hop.from]
+      next.board[hop.from] = nil
+    }
     if p.role == .king {
-      if m.to - m.from == 2 {
-        next.board[m.from + 1] = board[m.from + 3]
-        next.board[m.from + 3] = nil
-      } else if m.from - m.to == 2 {
-        next.board[m.from - 1] = board[m.from - 4]
-        next.board[m.from - 4] = nil
-      }
-      next.castling.subtract(p.side == .white ? [.whiteKing, .whiteQueen] : [.blackKing, .blackQueen])
+      next.castling.subtract(
+        p.side == .white ? [.whiteKing, .whiteQueen] : [.blackKing, .blackQueen])
     }
-    for sq in [m.from, m.to] {
-      switch sq {
-      case 0: next.castling.remove(.whiteQueen)
-      case 7: next.castling.remove(.whiteKing)
-      case 56: next.castling.remove(.blackQueen)
-      case 63: next.castling.remove(.blackKing)
-      default: break
-      }
-    }
+    Self.stripCornerCastling(m.from, &next.castling)
+    Self.stripCornerCastling(m.to, &next.castling)
     next.board[m.to] = m.promotion.map { Piece(p.side, $0) } ?? p
     next.board[m.from] = nil
     next.turn = turn.opposite
@@ -375,8 +543,8 @@ public struct Position: Sendable, Hashable {
     return next
   }
 
-  public var isCheckmate: Bool { legalMoves.isEmpty && isCheck }
-  public var isStalemate: Bool { legalMoves.isEmpty && !isCheck }
+  public var isCheckmate: Bool { isCheck && legalMoves.isEmpty }
+  public var isStalemate: Bool { !isCheck && legalMoves.isEmpty }
 
   public var isInsufficientMaterial: Bool {
     var minors: [(Role, Int)] = []
@@ -389,41 +557,48 @@ public struct Position: Sendable, Hashable {
     return minors.allSatisfy { $0.0 == .bishop } && Set(minors.map(\.1)).count == 1
   }
 
-  public func san(_ m: Move) -> String {
+  private func sanBase(_ m: Move, candidates: [Move]) -> String {
     guard let p = board[m.from] else { return m.uci }
-    var s: String
-    if isCastle(m) {
-      s = m.to > m.from ? "O-O" : "O-O-O"
-    } else if p.role == .pawn {
-      s = isCapture(m) ? "\(squareName(m.from).prefix(1))x\(squareName(m.to))" : squareName(m.to)
-      if let promo = m.promotion { s += "=" + promo.rawValue.uppercased() }
-    } else {
-      let others = legalMoves.filter { $0.to == m.to && $0.from != m.from && board[$0.from] == p }
-      var dis = ""
-      if !others.isEmpty {
-        let name = squareName(m.from)
-        if !others.contains(where: { fileOf($0.from) == fileOf(m.from) }) {
-          dis = String(name.prefix(1))
-        } else if !others.contains(where: { rankOf($0.from) == rankOf(m.from) }) {
-          dis = String(name.suffix(1))
-        } else {
-          dis = name
-        }
-      }
-      s = p.role.rawValue.uppercased() + dis + (isCapture(m) ? "x" : "") + squareName(m.to)
+    if let hop = castlingRookHop(m) {
+      return hop.side == .kingSide ? "O-O" : "O-O-O"
     }
+    if p.role == .pawn {
+      var s =
+        isCapture(m)
+        ? "\(squareName(m.from).prefix(1))x\(squareName(m.to))" : squareName(m.to)
+      if let promo = m.promotion { s += "=" + promo.rawValue.uppercased() }
+      return s
+    }
+    let others = candidates.filter { $0.to == m.to && $0.from != m.from && board[$0.from] == p }
+    var dis = ""
+    if !others.isEmpty {
+      let name = squareName(m.from)
+      if !others.contains(where: { fileOf($0.from) == fileOf(m.from) }) {
+        dis = String(name.prefix(1))
+      } else if !others.contains(where: { rankOf($0.from) == rankOf(m.from) }) {
+        dis = String(name.suffix(1))
+      } else {
+        dis = name
+      }
+    }
+    return p.role.rawValue.uppercased() + dis + (isCapture(m) ? "x" : "") + squareName(m.to)
+  }
+
+  public func san(_ m: Move, legalMoves candidates: [Move]? = nil) -> String {
+    guard board[m.from] != nil else { return m.uci }
+    let allLegal = candidates ?? legalMoves
+    var s = sanBase(m, candidates: allLegal)
     let next = applying(m)
-    if next.isCheckmate {
-      s += "#"
-    } else if next.isCheck {
-      s += "+"
+    if next.isCheck {
+      s += next.legalMoves.isEmpty ? "#" : "+"
     }
     return s
   }
 
   public func parseSan(_ san: String) throws(ChessError) -> Move {
     let clean = String(san.filter { !"+#!?".contains($0) }.map { $0 == "0" ? "O" : $0 })
-    for m in legalMoves where self.san(m).filter({ !"+#".contains($0) }) == clean {
+    let candidates = legalMoves
+    for m in candidates where sanBase(m, candidates: candidates) == clean {
       return m
     }
     throw .illegalSan("\(san) in \(fen)")
@@ -454,8 +629,13 @@ public struct ChessGame: Sendable {
   public var lastMove: Move? { moves.last }
 
   public mutating func play(_ m: Move) throws(ChessError) {
+    let candidates = position.legalMoves
+    guard candidates.contains(m) else {
+      throw .illegalMove("\(m) in \(position.fen)")
+    }
+    let sanText = position.san(m, legalMoves: candidates)
     let next = try position.play(m)
-    sanHistory.append(position.san(m))
+    sanHistory.append(sanText)
     positions.append(next)
     moves.append(m)
   }
@@ -475,8 +655,9 @@ public struct ChessGame: Sendable {
 
   public var outcome: Outcome? {
     let p = position
-    if p.isCheckmate { return .checkmate }
-    if p.isStalemate { return .stalemate }
+    if p.legalMoves.isEmpty {
+      return p.isCheck ? .checkmate : .stalemate
+    }
     if p.isInsufficientMaterial { return .insufficientMaterial }
     if p.halfmoves >= 100 { return .fiftyMoves }
     let key = p.repetitionKey

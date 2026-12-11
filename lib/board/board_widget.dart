@@ -1,19 +1,11 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
-/// How pieces sit on the board.
-enum BoardMode {
-  /// Pieces go inside cells (chess, shogi).
-  squares,
+enum BoardMode { squares, intersections }
 
-  /// Pieces go on line crossings (Go, xiangqi, gomoku).
-  intersections,
-}
-
-/// A point on the board. File 0 is the left column and rank 0 the bottom
-/// row, from the first player's view.
 @immutable
 class BoardCoord {
-  const BoardCoord(this.file, this.rank);
+  const BoardCoord(this.file, this.rank) : assert(file >= 0 && rank >= 0);
+
   final int file;
   final int rank;
 
@@ -28,7 +20,6 @@ class BoardCoord {
   String toString() => '($file,$rank)';
 }
 
-/// Colours for a board. Defaults follow the classic brown chess board.
 @immutable
 class BoardTheme {
   const BoardTheme({
@@ -50,11 +41,6 @@ class BoardTheme {
   final Color check;
 }
 
-/// Generic game board: draws cells or a grid, highlights, legal-move hint
-/// dots, and pieces. Handles tap and drag and animates piece slides.
-///
-/// It knows nothing about game rules; callers map their own squares to
-/// [BoardCoord] and decide what each tap or drop means.
 class BoardWidget extends StatefulWidget {
   const BoardWidget({
     super.key,
@@ -74,44 +60,23 @@ class BoardWidget extends StatefulWidget {
     this.onTap,
     this.canDrag,
     this.onDrop,
-  });
+  }) : assert(files > 0 && ranks > 0);
 
   final int files;
   final int ranks;
   final BoardMode mode;
-
-  /// Shows the board from the second player's side.
   final bool flipped;
-
-  /// Widget for each occupied point.
   final Map<BoardCoord, Widget> pieces;
-
   final BoardCoord? selected;
-
-  /// Points to tint as the last move (usually from and to).
   final List<BoardCoord> lastMove;
-
-  /// Legal targets for the selected piece. Occupied targets get a ring,
-  /// empty ones a dot.
   final Set<BoardCoord> hints;
-
-  /// Point to mark red (king in check).
   final BoardCoord? check;
-
-  /// Pieces to animate: destination -> origin. Played when [slideToken]
-  /// changes.
   final Map<BoardCoord, BoardCoord> slides;
   final int slideToken;
   final Duration slideDuration;
-
   final BoardTheme theme;
-
   final ValueChanged<BoardCoord>? onTap;
-
-  /// Whether the piece at a point may be dragged.
   final bool Function(BoardCoord)? canDrag;
-
-  /// Drag released over [to] (null when dropped off the board).
   final void Function(BoardCoord from, BoardCoord? to)? onDrop;
 
   @override
@@ -122,8 +87,6 @@ class _BoardWidgetState extends State<BoardWidget> {
   BoardCoord? _dragFrom;
   Offset? _dragPos;
 
-  /// Columns and rows of the layout grid. Intersection boards have one
-  /// cell per point, with lines drawn through cell centres.
   int get _cols => widget.files;
   int get _rows => widget.ranks;
 
@@ -195,11 +158,14 @@ class _BoardWidgetState extends State<BoardWidget> {
                       theme: widget.theme,
                       marks: [
                         for (final c in widget.lastMove)
-                          (_topLeft(c, cell), widget.theme.lastMove),
+                          (
+                            topLeft: _topLeft(c, cell),
+                            color: widget.theme.lastMove,
+                          ),
                         if (widget.selected != null)
                           (
-                            _topLeft(widget.selected!, cell),
-                            widget.theme.selected,
+                            topLeft: _topLeft(widget.selected!, cell),
+                            color: widget.theme.selected,
                           ),
                       ],
                       check: widget.check == null
@@ -218,7 +184,10 @@ class _BoardWidgetState extends State<BoardWidget> {
                         cell: cell,
                         targets: [
                           for (final c in widget.hints)
-                            (_topLeft(c, cell), widget.pieces.containsKey(c)),
+                            (
+                              topLeft: _topLeft(c, cell),
+                              occupied: widget.pieces.containsKey(c),
+                            ),
                         ],
                       ),
                     ),
@@ -249,8 +218,8 @@ class _BoardWidgetState extends State<BoardWidget> {
     }
     final start = _topLeft(from, cell);
     return TweenAnimationBuilder<Offset>(
-      key: ValueKey('slide-${widget.slideToken}-$at'),
-      tween: Tween(begin: start, end: end),
+      key: ValueKey<String>('slide-${widget.slideToken}-$at'),
+      tween: Tween<Offset>(begin: start, end: end),
       duration: widget.slideDuration,
       curve: Curves.easeOutCubic,
       builder: (context, o, child) =>
@@ -274,8 +243,10 @@ class _BoardPainter extends CustomPainter {
   final int rows;
   final BoardMode mode;
   final BoardTheme theme;
-  final List<(Offset, Color)> marks;
+  final List<({Offset topLeft, Color color})> marks;
   final Offset? check;
+
+  bool _isDarkCell(int col, int row) => (row + col) % 2 == (rows - 1) % 2;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -284,10 +255,7 @@ class _BoardPainter extends CustomPainter {
     if (mode == BoardMode.squares) {
       for (var r = 0; r < rows; r++) {
         for (var c = 0; c < cols; c++) {
-          // Bottom-left cell is dark, as on a chess board.
-          paint.color = (r + c) % 2 == (rows - 1) % 2
-              ? theme.dark
-              : theme.light;
+          paint.color = _isDarkCell(c, r) ? theme.dark : theme.light;
           canvas.drawRect(Rect.fromLTWH(c * cell, r * cell, cell, cell), paint);
         }
       }
@@ -313,12 +281,16 @@ class _BoardPainter extends CustomPainter {
         );
       }
     }
-    for (final (o, color) in marks) {
+    for (final (:topLeft, :color) in marks) {
       paint.color = color;
       if (mode == BoardMode.squares) {
-        canvas.drawRect(o & Size(cell, cell), paint);
+        canvas.drawRect(topLeft & Size(cell, cell), paint);
       } else {
-        canvas.drawCircle(o + Offset(cell / 2, cell / 2), cell * 0.45, paint);
+        canvas.drawCircle(
+          topLeft + Offset(cell / 2, cell / 2),
+          cell * 0.45,
+          paint,
+        );
       }
     }
     if (check != null) {
@@ -343,7 +315,10 @@ class _BoardPainter extends CustomPainter {
       old.check != check ||
       !_sameMarks(old.marks, marks);
 
-  static bool _sameMarks(List<(Offset, Color)> a, List<(Offset, Color)> b) {
+  static bool _sameMarks(
+    List<({Offset topLeft, Color color})> a,
+    List<({Offset topLeft, Color color})> b,
+  ) {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;
@@ -361,9 +336,7 @@ class _HintPainter extends CustomPainter {
 
   final Color color;
   final double cell;
-
-  /// Top-left of each target cell and whether it holds a piece.
-  final List<(Offset, bool)> targets;
+  final List<({Offset topLeft, bool occupied})> targets;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -372,8 +345,8 @@ class _HintPainter extends CustomPainter {
       ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = cell * 0.08;
-    for (final (o, occupied) in targets) {
-      final c = o + Offset(cell / 2, cell / 2);
+    for (final (:topLeft, :occupied) in targets) {
+      final c = topLeft + Offset(cell / 2, cell / 2);
       if (occupied) {
         canvas.drawCircle(c, cell * 0.46, ring);
       } else {
@@ -387,7 +360,7 @@ class _HintPainter extends CustomPainter {
       old.cell != cell ||
       old.color != color ||
       old.targets.length != targets.length ||
-      !List.generate(
+      !List<bool>.generate(
         targets.length,
         (i) => old.targets[i] == targets[i],
       ).every((x) => x);
