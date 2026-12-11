@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 
 import 'games/chess/chess_screen.dart';
 import 'games/go/go_screen.dart';
@@ -7,12 +7,20 @@ import 'games/gomoku/gomoku_screen.dart';
 import 'games/shogi/shogi_screen.dart';
 import 'games/xiangqi/xiangqi_screen.dart';
 
-void main() {
+bool _licensesRegistered = false;
+
+void registerLicenses() {
+  if (_licensesRegistered) return;
+  _licensesRegistered = true;
   LicenseRegistry.addLicense(() async* {
     yield const LicenseEntryWithLineBreaks([
       'cburnett chess pieces',
     ], 'Chess piece images by Colin M.L. Burnett, licensed GPLv2 or later.');
   });
+}
+
+void main() {
+  registerLicenses();
   runApp(const ChessGoApp());
 }
 
@@ -34,10 +42,10 @@ class ChessGoApp extends StatelessWidget {
 }
 
 class _GameEntry {
-  const _GameEntry(this.name, this.subtitle, [this.builder]);
+  const _GameEntry(this.name, this.subtitle, this.builder);
   final String name;
   final String subtitle;
-  final WidgetBuilder? builder;
+  final WidgetBuilder builder;
 }
 
 class HomeScreen extends StatelessWidget {
@@ -94,14 +102,11 @@ class HomeScreen extends StatelessWidget {
             ListTile(
               title: Text(g.name),
               subtitle: Text(g.subtitle),
-              enabled: g.builder != null,
               trailing: const Icon(Icons.chevron_right),
-              onTap: g.builder == null
-                  ? null
-                  : () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: g.builder!),
-                    ),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: g.builder),
+              ),
             ),
         ],
       ),

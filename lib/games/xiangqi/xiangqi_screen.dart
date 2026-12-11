@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 
 import '../../board/board_widget.dart';
 import '../../board/game_layout.dart';
@@ -28,7 +28,6 @@ String xiangqiGlyph(XPiece p) {
   };
 }
 
-/// Local two-player xiangqi with legal-move hints.
 class XiangqiScreen extends StatefulWidget {
   const XiangqiScreen({super.key, this.initialFen});
 

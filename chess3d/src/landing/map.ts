@@ -1,3 +1,5 @@
+import { FOCUS, INK_BY_SIDE, OPENING, isFocusId, type Focus, type FocusId } from "./data.ts"
+
 const SVG_NS = "http://www.w3.org/2000/svg"
 const VIEW_W = 1400
 const VIEW_H = 1000
@@ -222,16 +224,6 @@ function startInkDraw(): void {
   window.requestAnimationFrame(tick)
 }
 
-type Focus = { x: number; y: number; scale: number }
-
-const FOCUS: Record<string, { wide: Focus; narrow: Focus }> = {
-  hero: { wide: { x: 560, y: 520, scale: 1 }, narrow: { x: 700, y: 440, scale: 1.1 } },
-  armies: { wide: { x: 440, y: 560, scale: 1.5 }, narrow: { x: 700, y: 560, scale: 1.4 } },
-  towers: { wide: { x: 900, y: 360, scale: 1.5 }, narrow: { x: 760, y: 360, scale: 1.3 } },
-  field: { wide: { x: 480, y: 440, scale: 1.8 }, narrow: { x: 400, y: 440, scale: 1.6 } },
-  board: { wide: { x: 540, y: 580, scale: 3.2 }, narrow: { x: 700, y: 690, scale: 2.4 } },
-}
-
 function worldTransform(focus: Focus): string {
   return `translate(${VIEW_W / 2}px, ${VIEW_H / 2}px) scale(${focus.scale}) translate(${-focus.x}px, ${-focus.y}px)`
 }
@@ -239,10 +231,9 @@ function worldTransform(focus: Focus): string {
 function startFocus(): void {
   const world = group("world")
   if (!world) return
-  let current = "hero"
+  let current: FocusId = "hero"
   const apply = (): void => {
     const target = FOCUS[current]
-    if (!target) return
     world.style.setProperty("--world", worldTransform(narrow.matches ? target.narrow : target.wide))
   }
   const sections = document.querySelectorAll<HTMLElement>("[data-focus]")
@@ -253,9 +244,9 @@ function startFocus(): void {
         if (!entry.isIntersecting) continue
         if (!best || entry.intersectionRatio > best.intersectionRatio) best = entry
       }
-      if (!best) return
-      const name = (best.target as HTMLElement).dataset.focus
-      if (!name || name === current) return
+      if (!best || !(best.target instanceof HTMLElement)) return
+      const name = best.target.dataset["focus"]
+      if (!isFocusId(name) || name === current) return
       current = name
       apply()
     },
@@ -283,34 +274,6 @@ function startFolds(): void {
     { threshold: 0.18, rootMargin: "0px 0px -8% 0px" },
   )
   for (const leaf of leaves) observer.observe(leaf)
-}
-
-type Ply = { from: string; to: string; label: string; side: "gold" | "frost" }
-
-const OPENING: ReadonlyArray<Ply> = [
-  { from: "e2", to: "e4", label: "e4", side: "gold" },
-  { from: "e7", to: "e5", label: "e5", side: "frost" },
-  { from: "g1", to: "f3", label: "Nf3", side: "gold" },
-  { from: "b8", to: "c6", label: "Nc6", side: "frost" },
-  { from: "f1", to: "c4", label: "Bc4", side: "gold" },
-  { from: "f8", to: "c5", label: "Bc5", side: "frost" },
-  { from: "c2", to: "c3", label: "c3", side: "gold" },
-  { from: "g8", to: "f6", label: "Nf6", side: "frost" },
-  { from: "d2", to: "d4", label: "d4", side: "gold" },
-  { from: "e5", to: "d4", label: "exd4", side: "frost" },
-  { from: "c3", to: "d4", label: "cxd4", side: "gold" },
-  { from: "c5", to: "b4", label: "Bb4+", side: "frost" },
-  { from: "b1", to: "c3", label: "Nc3", side: "gold" },
-  { from: "f6", to: "e4", label: "Nxe4", side: "frost" },
-  { from: "e1", to: "g1", label: "O-O", side: "gold" },
-  { from: "b4", to: "c3", label: "Bxc3", side: "frost" },
-  { from: "d4", to: "d5", label: "d5", side: "gold" },
-  { from: "c3", to: "f6", label: "Bf6", side: "frost" },
-]
-
-const INK_BY_SIDE: Record<Ply["side"], string> = {
-  gold: "#7a2e1a",
-  frost: "#2d4a7a",
 }
 
 function squareCenter(square: string): { x: number; y: number } | null {

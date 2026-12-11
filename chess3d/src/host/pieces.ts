@@ -21,6 +21,7 @@ const TREMBLE = 0.09
 
 export interface PieceLayer {
   sync(view: BoardView): Promise<void>
+  cancel(): void
   lift(id: number | null): void
   threaten(squares: ReadonlyArray<Square>): void
   restyle(): void
@@ -32,6 +33,7 @@ export const makePieceLayer = (scene: Scene): PieceLayer => {
   scene.scene.add(group)
   const effects = makeEffects(scene.scene)
   let lifted: THREE.Group | null = null
+  let activeAnimations: Array<gsap.core.Animation> = []
   const warmup = scene.makePiece("b", "p")
   igniteCharacter(warmup, EMBER).value = 1
   warmup.traverse((object) => void (object.castShadow = false))
@@ -155,7 +157,13 @@ export const makePieceLayer = (scene: Scene): PieceLayer => {
       }
       for (const entry of victims.values()) animations.push(vanish(entry.figure))
       for (const id of figures.keys()) if (!alive.has(id)) figures.delete(id)
+      activeAnimations = animations
       await Promise.all(animations.map((animation) => animation.then()))
+      if (activeAnimations === animations) activeAnimations = []
+    },
+    cancel() {
+      for (const animation of activeAnimations) animation.kill()
+      activeAnimations = []
     },
     lift(id) {
       if (lifted !== null) {

@@ -1,7 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 
-/// Board beside a side panel on wide screens, above it on tall ones.
-/// [top] and [bottom] sit right above and below the board (shogi hands).
 class GameLayout extends StatelessWidget {
   const GameLayout({
     super.key,
@@ -16,8 +14,6 @@ class GameLayout extends StatelessWidget {
   final String status;
   final Widget? top;
   final Widget? bottom;
-
-  /// Extra widgets under the status line.
   final List<Widget> panel;
 
   @override
@@ -41,7 +37,6 @@ class GameLayout extends StatelessWidget {
               ],
             ),
           );
-          // Leave room for hands when present.
           final extra = (top == null ? 0 : 1) + (bottom == null ? 0 : 1);
           final maxBoard = wide
               ? box.maxHeight * (1 - 0.12 * extra)

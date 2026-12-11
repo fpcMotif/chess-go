@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 
 import '../../board/board_widget.dart';
 import '../../board/game_layout.dart';
@@ -39,7 +41,6 @@ Widget shogiPiece(SPiece p, {Key? key}) => ShogiPieceView(
   label: '${p.side.name} ${p.role.name}',
 );
 
-/// Local two-player shogi: board moves, drops from hand, promotion prompt.
 class ShogiScreen extends StatefulWidget {
   const ShogiScreen({super.key, this.initialSfen});
 
@@ -81,7 +82,7 @@ class _ShogiScreenState extends State<ShogiScreen> {
     final sq = _square(c);
     final hits = _candidates.where((m) => m.to == sq).toList();
     if (hits.isNotEmpty) {
-      _choose(hits, animate: _selected != null);
+      unawaited(_choose(hits, animate: _selected != null));
       return;
     }
     setState(() {
@@ -105,7 +106,7 @@ class _ShogiScreenState extends State<ShogiScreen> {
     if (hits.isEmpty) {
       setState(_clear);
     } else {
-      _choose(hits, animate: false);
+      unawaited(_choose(hits, animate: false));
     }
   }
 

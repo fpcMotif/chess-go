@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 
 import '../../board/board_widget.dart';
 import '../../board/game_layout.dart';
@@ -11,8 +11,6 @@ const goTheme = BoardTheme(
   lastMove: Color(0x00000000),
 );
 
-/// Local two-player Go. After two passes, tap groups to mark them dead;
-/// the area score updates live.
 class GoScreen extends StatefulWidget {
   const GoScreen({super.key, this.size = 19});
 

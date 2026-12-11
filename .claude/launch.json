@@ -2,9 +2,9 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "chess-web",
+      "name": "chess3d",
       "runtimeExecutable": "bun",
-      "runtimeArgs": ["--hot", "chess3d/server.ts"],
+      "runtimeArgs": ["run", "--cwd", "chess3d", "dev"],
       "port": 3000
     }
   ]

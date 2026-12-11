@@ -1,12 +1,3 @@
-// Shogi rules: moves, promotion, hands and drops (with nifu, dead-piece
-// and pawn-drop-mate bans), check, mate and repetition. Written from the
-// rules.
-//
-// Squares are 0..80 with index = rank * 9 + file. File 0 is the left
-// column and rank 0 the bottom row from sente's view; sente (black) is at
-// the bottom and moves first. In shogi notation file 0 is "9" and rank 0
-// is "i".
-
 enum SSide {
   sente,
   gote;
@@ -43,7 +34,6 @@ enum SRole {
     _ => null,
   };
 
-  /// Base piece; what a captured piece becomes in hand.
   SRole get unpromoted => switch (this) {
     dragon => rook,
     horse => bishop,
@@ -60,7 +50,6 @@ enum SRole {
       SRole.values.firstWhere((r) => r.sfen == s.toLowerCase());
 }
 
-/// Pieces that can be held, in display order.
 const handRoles = [
   SRole.rook,
   SRole.bishop,
@@ -86,10 +75,15 @@ class SPiece {
   int get hashCode => side.index * 16 + role.index;
 }
 
-/// A board move (with [from]) or a drop (with [drop]).
 class SMove {
-  const SMove(this.from, this.to, {this.promote = false}) : drop = null;
-  const SMove.drop(SRole this.drop, this.to) : from = null, promote = false;
+  const SMove(int this.from, this.to, {this.promote = false})
+    : drop = null,
+      assert(from >= 0 && from < 81),
+      assert(to >= 0 && to < 81);
+  const SMove.drop(SRole this.drop, this.to)
+    : from = null,
+      promote = false,
+      assert(to >= 0 && to < 81);
 
   final int? from;
   final int to;
@@ -109,7 +103,6 @@ class SMove {
     );
   }
 
-  /// USI notation, e.g. 7g7f, 8h2b+, P*5e.
   String get usi => isDrop
       ? '${drop!.sfen.toUpperCase()}*${sSquareName(to)}'
       : '${sSquareName(from!)}${sSquareName(to)}${promote ? '+' : ''}';
@@ -133,7 +126,6 @@ int sFile(int sq) => sq % 9;
 int sRank(int sq) => sq ~/ 9;
 int sSquare(int file, int rank) => rank * 9 + file;
 
-/// USI square name: file 9..1 left to right, rank a..i top to bottom.
 String sSquareName(int sq) =>
     '${9 - sFile(sq)}${String.fromCharCode(105 - sRank(sq))}';
 
@@ -149,7 +141,6 @@ int sParseSquare(String s) {
 const shogiStartSfen =
     'lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1';
 
-// Steps as (file, rank) for sente; gote mirrors the rank.
 const _goldSteps = [
   [0, 1], [1, 1], [-1, 1], [1, 0], [-1, 0], [0, -1], //
 ];
@@ -166,13 +157,16 @@ const _diag = [
   [1, 1], [1, -1], [-1, 1], [-1, -1], //
 ];
 
-/// Immutable shogi position.
 class SPosition {
-  SPosition._(this.board, this.hands, this.turn);
+  SPosition._(List<SPiece?> board, Map<SSide, Map<SRole, int>> hands, this.turn)
+    : assert(board.length == 81),
+      board = List<SPiece?>.unmodifiable(board),
+      hands = Map<SSide, Map<SRole, int>>.unmodifiable({
+        for (final e in hands.entries)
+          e.key: Map<SRole, int>.unmodifiable(e.value),
+      });
 
   final List<SPiece?> board;
-
-  /// Counts of each hand role per side.
   final Map<SSide, Map<SRole, int>> hands;
   final SSide turn;
 
@@ -206,7 +200,11 @@ class SPosition {
       }
       if (file != 9) throw FormatException('bad SFEN: $sfen');
     }
-    final turn = parts.length > 1 && parts[1] == 'w' ? SSide.gote : SSide.sente;
+    final turn = switch (parts.length > 1 ? parts[1] : 'b') {
+      'b' => SSide.sente,
+      'w' => SSide.gote,
+      final s => throw FormatException('bad SFEN side: $s'),
+    };
     final hands = _emptyHands();
     if (parts.length > 2 && parts[2] != '-') {
       var count = 0;
@@ -229,7 +227,6 @@ class SPosition {
     for (final s in SSide.values) s: {for (final r in handRoles) r: 0},
   };
 
-  /// SFEN without the move number.
   String get sfen {
     final rows = <String>[];
     for (var rank = 8; rank >= 0; rank--) {
@@ -267,13 +264,11 @@ class SPosition {
 
   static int _fwd(SSide side) => side == SSide.sente ? 1 : -1;
 
-  /// Ranks from the far edge, 0 being the last rank for [side].
   static int _depth(SSide side, int rank) =>
       side == SSide.sente ? 8 - rank : rank;
 
   static bool inZone(SSide side, int rank) => _depth(side, rank) <= 2;
 
-  /// Whether an unpromoted [role] on [rank] would have no legal move.
   static bool isStuck(SSide side, SRole role, int rank) {
     final d = _depth(side, rank);
     return switch (role) {
@@ -283,7 +278,6 @@ class SPosition {
     };
   }
 
-  /// Squares the piece on [from] attacks or can move to.
   List<int> _targets(int from) {
     final p = board[from];
     if (p == null) return const [];
@@ -393,7 +387,6 @@ class SPosition {
     return SPosition._(b, hands, turn.opposite);
   }
 
-  /// Moves that may not leave the own king in check.
   List<SMove> _pseudoFrom(int from) {
     final p = board[from];
     if (p == null || p.side != turn) return const [];
@@ -438,7 +431,6 @@ class SPosition {
     return false;
   }
 
-  /// Uchifuzume: a pawn drop may not give immediate checkmate.
   bool _isPawnDropMate(SMove m) {
     final next = play(m);
     return next.isCheck && !next._hasLegalMove(strict: false);
@@ -472,16 +464,7 @@ class SPosition {
   ];
 }
 
-enum SOutcome {
-  /// Side to move has no legal move (mate). In shogi this is a loss even
-  /// without check.
-  checkmate,
-
-  /// Sennichite: the same position four times. A draw, unless one side
-  /// checked on every move of the cycle, in which case that side loses.
-  repetition,
-  perpetualCheck,
-}
+enum SOutcome { checkmate, repetition, perpetualCheck }
 
 class ShogiGame {
   ShogiGame([SPosition? start]) : _positions = [start ?? SPosition.initial()];

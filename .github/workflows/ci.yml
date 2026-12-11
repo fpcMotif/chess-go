@@ -25,9 +25,25 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: dart format --output=none --set-exit-if-changed lib test integration_test
-      - run: flutter analyze
+      - run: flutter analyze --fatal-infos --fatal-warnings
       - run: flutter test
       - run: flutter test --platform chrome
+
+  chess3d:
+    name: chess3d typecheck + lint + tests + build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: chess3d
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun run build
 
   android:
     name: Android debug APK + emulator integration test

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 
 import '../../board/board_widget.dart';
 import '../../board/game_layout.dart';
@@ -12,8 +12,28 @@ String variantName(GomokuVariant v) => switch (v) {
   GomokuVariant.renju => 'Renju',
 };
 
-/// Local two-player gomoku or renju. In renju, black's forbidden points
-/// are marked with a red cross and refused.
+Set<int> renjuForbiddenPoints(GomokuGame g) {
+  if (g.variant != GomokuVariant.renju || g.turn != GStone.black || g.over) {
+    return const {};
+  }
+  final out = <int>{};
+  for (var p = 0; p < g.board.length; p++) {
+    if (g.board[p] != null) continue;
+    final c = g.colOf(p), r = g.rowOf(p);
+    var near = false;
+    for (final q in g.moves) {
+      if (g.board[q] == GStone.black &&
+          (g.colOf(q) - c).abs() <= 4 &&
+          (g.rowOf(q) - r).abs() <= 4) {
+        near = true;
+        break;
+      }
+    }
+    if (near && g.forbidden(p) != null) out.add(p);
+  }
+  return out;
+}
+
 class GomokuScreen extends StatefulWidget {
   const GomokuScreen({super.key, this.variant = GomokuVariant.freestyle});
 
@@ -44,30 +64,6 @@ class _GomokuScreenState extends State<GomokuScreen> {
     });
   }
 
-  /// Forbidden points for black. Only points near black stones can be.
-  Set<int> _forbiddenPoints() {
-    final g = _game;
-    if (g.variant != GomokuVariant.renju || g.turn != GStone.black || g.over) {
-      return const {};
-    }
-    final out = <int>{};
-    for (var p = 0; p < g.board.length; p++) {
-      if (g.board[p] != null) continue;
-      final c = g.colOf(p), r = g.rowOf(p);
-      var near = false;
-      for (final q in g.moves) {
-        if (g.board[q] == GStone.black &&
-            (g.colOf(q) - c).abs() <= 4 &&
-            (g.rowOf(q) - r).abs() <= 4) {
-          near = true;
-          break;
-        }
-      }
-      if (near && g.forbidden(p) != null) out.add(p);
-    }
-    return out;
-  }
-
   String get _status {
     final g = _game;
     if (g.winner != null) {
@@ -80,7 +76,7 @@ class _GomokuScreenState extends State<GomokuScreen> {
   @override
   Widget build(BuildContext context) {
     final g = _game;
-    final forbidden = _forbiddenPoints();
+    final forbidden = renjuForbiddenPoints(g);
     final win = g.winningLine.toSet();
     final board = BoardWidget(
       key: const ValueKey('gomoku-board'),

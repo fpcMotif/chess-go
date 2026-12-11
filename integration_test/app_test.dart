@@ -1,5 +1,5 @@
 import 'package:chess_go/main.dart' as app;
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -51,8 +51,6 @@ void main() {
       final before = t.widget<Text>(status).data;
       final board = find.byKey(ValueKey(key));
       final r = t.getRect(board);
-      // Bottom-left area: (2,2) on Go/gomoku; on xiangqi/shogi tap a
-      // piece then a free point straight ahead.
       final cols = key == 'xiangqi-board' || key == 'shogi-board' ? 9 : null;
       if (cols == null) {
         await t.tapAt(r.center);

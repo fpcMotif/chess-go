@@ -1,4 +1,4 @@
-import type { Promotion, Square } from "../sim/rules.ts"
+import { isPromotion, isSquare, type Promotion, type Square } from "../sim/rules.ts"
 
 export type Level = "easy" | "tricky" | "hard"
 
@@ -8,11 +8,11 @@ export interface Strength {
   readonly search: string
 }
 
-export const LEVELS: Record<Level, Strength> = {
+export const LEVELS = {
   easy: { label: "Easy", skill: 0, search: "go depth 1" },
   tricky: { label: "Tricky", skill: 8, search: "go movetime 400" },
   hard: { label: "Hard", skill: 20, search: "go movetime 1500" }
-}
+} as const satisfies Record<Level, Strength>
 
 export interface EngineMove {
   readonly from: Square
@@ -38,7 +38,9 @@ export const parseBestMove = (line: string): EngineMove | null => {
   const match = BEST_MOVE.exec(line)
   if (match === null) return null
   const [, from, to, promotion] = match
-  return { from: from as Square, to: to as Square, promotion: (promotion ?? null) as Promotion | null }
+  if (!isSquare(from) || !isSquare(to)) return null
+  if (promotion !== undefined && !isPromotion(promotion)) return null
+  return { from, to, promotion: promotion ?? null }
 }
 
 export const makeEngine = (transport: Transport): Engine => {

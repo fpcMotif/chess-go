@@ -52,7 +52,10 @@ export const makeEffects = (scene: THREE.Scene): Effects => {
       }
       timeline.to(material, { opacity: 0, duration: 0.4, ease: "power1.in" }, 0.25)
       timeline.call(() => {
-        for (const spark of sprites) scene.remove(spark)
+        for (const spark of sprites) {
+          scene.remove(spark)
+          spark.geometry.dispose()
+        }
         material.dispose()
       })
       return timeline
@@ -86,7 +89,7 @@ export const makeEffects = (scene: THREE.Scene): Effects => {
       const timeline = gsap.timeline()
       const embers: Array<THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>> = []
       for (let index = 0; index < EMBER_COUNT; index++) {
-        const ember = new THREE.Mesh(emberGeometry, new THREE.MeshBasicMaterial({ color: colors[index % 2], transparent: true, opacity: 1 }))
+        const ember = new THREE.Mesh(emberGeometry, new THREE.MeshBasicMaterial({ color: colors[index % 2 === 0 ? 0 : 1], transparent: true, opacity: 1 }))
         ember.position.copy(at).setY(0.45)
         ember.scale.setScalar(1.8)
         scene.add(ember)
